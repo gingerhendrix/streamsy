@@ -7,7 +7,7 @@ import { Miniflare } from "miniflare";
 
 layer(BunServices.layer, { excludeTestServices: true })((it) => {
   it.effect(
-    "every reader of a compacted stream converges on Durable Object SQLite",
+    "every reader of a compacted or trimmed stream converges on Durable Object SQLite",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -68,6 +68,7 @@ layer(BunServices.layer, { excludeTestServices: true })((it) => {
 
         for (const [name, count] of Record.toEntries(stats)) expect(count, name).toBeGreaterThan(0);
         expect(Record.keys(stats)).toContain("compacted");
+        expect(Record.keys(stats)).toContain("trims");
       }),
     120_000,
   );

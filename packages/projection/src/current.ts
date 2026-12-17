@@ -1,5 +1,5 @@
 import { Effect, Record } from "effect";
-import type { InputMap, InputServices, Slices } from "./batch.ts";
+import type { InputMap, InputServices, OnOffsetGone, Slices } from "./batch.ts";
 import type {
   BoundError,
   BoundInputs,
@@ -24,6 +24,7 @@ import { loader } from "./write/path.ts";
  */
 type Folding = Identity & {
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, OnOffsetGone | undefined>> | undefined;
   readonly state: BoundState<any>;
   readonly writePath: WritePath<unknown>;
   readonly process: (
@@ -34,6 +35,7 @@ type Folding = Identity & {
 /** A bound value projection. Output items from its adapter are discarded. */
 export interface CurrentProjection<Inputs extends InputMap, S, E, R, Q> extends Identity {
   readonly inputs: Inputs;
+  readonly onOffsetGone?: Readonly<Record<string, OnOffsetGone | undefined>> | undefined;
   readonly state: BoundState<S>;
   readonly writePath: WritePath<Q>;
   readonly process: (
@@ -57,13 +59,14 @@ export const currentBinding = Effect.fn("Projection.current")(function* <
   let state = yield* currentState(projection, projection.state, encoded);
 
   while (true) {
-    const page = yield* readInputs(projection.inputs, offsets);
+    const page = yield* readInputs(projection.inputs, offsets, false, projection.onOffsetGone);
     // The ranges that `run` selects for the same read. An input that only moved off "-1" adds no
     // range, but its real start offset is still accepted.
-    const selected = unitRanges(page.slices, page.counts);
+    const selected = unitRanges(page.slices, page.counts, page.restarted);
     const moved = advanceUnit(offsets, selected);
 
-    if (Record.isEmptyRecord(page.counts)) {
+    // A restart that found no message is still a unit, so that the fold is as `run` saves it.
+    if (Record.isEmptyRecord(page.counts) && page.restarted.size === 0) {
       const snapshot: Snapshot<S, Inputs> = {
         state,
         offsets: offsetsOf<Inputs>({ inputs: moved }),

@@ -55,7 +55,7 @@ const hint = Effect.fn("Projection.hint")(function* <R>(
         }),
       StreamNotFound: () => Effect.void,
       StreamGone: () => Effect.void,
-      // The next run reads from the same offset and fails with `HistoryUnavailable`.
+      // The next run reads from the same offset. It restarts or fails, as `onOffsetGone` says.
       OffsetGone: () => Effect.void,
       NotSupported: (error) =>
         new ProjectionFault({

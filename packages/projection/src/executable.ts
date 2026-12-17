@@ -1,6 +1,6 @@
 import type { Effect } from "effect";
 import type { Streamsy, Frontier } from "@streamsy/core";
-import type { InputMap, Slices } from "./batch.ts";
+import type { InputMap, OnOffsetGone, Slices } from "./batch.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { BoundState } from "./state.ts";
 import type { Unit } from "./unit.ts";
@@ -11,6 +11,8 @@ import type { WritePath } from "./write/model.ts";
 export interface Executable<I extends InputMap, E, R, Q, Result, S = unknown, OR = never>
   extends Identity, GenerationOutputBindings {
   readonly inputs: I;
+  /** By input name. An input without an entry fails. */
+  readonly onOffsetGone?: Readonly<Record<string, OnOffsetGone | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;

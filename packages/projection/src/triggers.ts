@@ -308,17 +308,33 @@ export const triggersOf = <B>(
               stopped.has(id)
                 ? Effect.void
                 : Effect.gen(function* () {
-                    const from = yield* cursor(key);
+                    let from = yield* cursor(key);
 
                     // Network I/O must finish before opening the local transaction.
                     const page = yield* state.wire.read(id, { offset: from, touch: false }).pipe(
+                      // Save the start and read once more. It cannot loop: a read from the start
+                      // has no cursor to lose, and the page that it gives ends at or above the
+                      // trim point. Only another trim can cause another restart.
+                      Effect.catchTag("OffsetGone", (cause) => {
+                        if (from === START) return Effect.fail(cause);
+
+                        return Effect.gen(function* () {
+                          yield* Effect.logWarning(
+                            `Projection ${projection} trigger ${id} no longer has the messages after ${from}. It reads from the start again`,
+                          );
+                          yield* transaction.withTransaction(owner.write(key, START));
+                          from = START;
+
+                          return yield* state.wire.read(id, { offset: START, touch: false });
+                        });
+                      }),
                       Effect.asSome,
                       Effect.catchTags({
                         StreamNotFound: () => Effect.succeedNone,
                         StreamGone: () => Effect.succeedNone,
                         InvalidReadRequest: (cause) =>
                           Effect.fail(invalid(id, "Invalid trigger read", cause)),
-                        // The trigger stops and keeps its cursor.
+                        // A reader that loses the start too breaks its contract. Stop the trigger.
                         OffsetGone: (cause) => Effect.fail(historyUnavailable(id, cause)),
                         TransportFault: (cause) =>
                           Effect.fail(
@@ -492,7 +508,8 @@ export const triggersOf = <B>(
                 .readNext(id, { offset: from, cursor: liveCursor, touch: false })
                 .pipe(
                   Effect.asSome,
-                  // No retry can succeed. The next pass reads at this cursor and stops the trigger.
+                  // No retry can succeed here. The next pass reads at this cursor, and then from
+                  // the start.
                   Effect.catchTag("OffsetGone", () => Effect.succeedNone),
                   Effect.result,
                 );

@@ -354,3 +354,26 @@ void Projection.retire(retireWithParams, { id: "a" }, { generation: 1 });
 
 // @ts-expect-error a declaration with params requires them
 void Projection.retire(retireWithParams, { generation: 1 });
+
+Projection.fold({
+  ...legacyBase,
+  state: legacyState,
+  fold: (sum) => sum,
+  // @ts-expect-error onOffsetGone names the inputs of the projection
+  onOffsetGone: { other: "restart" },
+});
+
+Projection.fold({
+  ...legacyBase,
+  state: legacyState,
+  fold: (sum) => sum,
+  // @ts-expect-error onOffsetGone takes "fail" or "restart"
+  onOffsetGone: { input: "skip" },
+});
+
+Projection.fold({
+  ...legacyBase,
+  state: legacyState,
+  fold: (sum) => sum,
+  onOffsetGone: { input: "restart" },
+});

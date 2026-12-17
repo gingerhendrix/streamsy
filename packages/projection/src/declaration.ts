@@ -25,7 +25,7 @@ import type { RunnerFailure } from "./registry.ts";
 import type { ProjectionFault } from "./fault.ts";
 import type { CheckpointStore, ProjectionKey } from "./checkpoint-store.ts";
 import type { StorageOwner } from "@streamsy/core";
-import type { InputMap, Slices } from "./batch.ts";
+import type { InputMap, OnOffsetGone, Slices } from "./batch.ts";
 import { bindState, type StateDefinition, type BoundState } from "./state.ts";
 import { adapt } from "./step.ts";
 import { withParams, type Unit } from "./unit.ts";
@@ -271,6 +271,17 @@ export interface Common<
   /** The param codecs. Omit them, or pass `{}`, for a declaration without params. */
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  /**
+   * What to do when a trim or a custom compact removed messages that this input has not read.
+   * A compact of a State stream never does that.
+   *
+   * - `"fail"`, the default: the binding stops with `ProjectionFault` and reason
+   *   `HistoryUnavailable`. It keeps its checkpoint.
+   * - `"restart"`: the binding reads the input from `"-1"` again. The unit has `from: "-1"` in the
+   *   slice and in `unit.ranges`, and the messages that are left, which can be none. The state
+   *   stays, and messages that the binding already read can come again.
+   */
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: OnOffsetGone };
   /**
    * Publish the input offsets each unit accepted as frontier rows. `true` appends them to each
    * fixed State output with a frontier collection; a frontier stream gets them as part of the
@@ -604,11 +615,23 @@ export interface BuildDefinition extends Omit<
   readonly prepare?: (...args: any[]) => Effect.Effect<any, any, any>;
 }
 
+/** Check the names and values that JavaScript or unchecked TypeScript can pass. */
+const checkOnOffsetGone = ({ id, inputs, onOffsetGone = {} }: BuildDefinition) => {
+  for (const [name, value] of Record.toEntries<string, unknown>(onOffsetGone)) {
+    if (!Record.has(inputs, name))
+      throw new RangeError(`Projection ${id}: onOffsetGone names ${name}, which is not an input.`);
+
+    if (value !== undefined && value !== "fail" && value !== "restart")
+      throw new RangeError(`Projection ${id}: onOffsetGone accepts only "fail" or "restart".`);
+  }
+};
+
 interface Built extends GenerationOutputBindings, RoutedOutputBindings<Streamsy.Any["Identifier"]> {
   readonly id: string;
   readonly generation: number;
   readonly params: Record<string, string>;
   readonly inputs: Addresses<Inputs>;
+  readonly onOffsetGone?: Readonly<Record<string, OnOffsetGone | undefined>> | undefined;
   readonly state: BoundState<any> | undefined;
   readonly streams: Addresses<Inputs>;
   readonly accepted: Streamsy.Address<any, any> | undefined;
@@ -632,6 +655,7 @@ export const build = (
   rejectProjectionVersion(definition.id, definition);
   rejectAccepted(definition.id, definition);
   const transaction = rejectWritePathOptions(definition);
+  checkOnOffsetGone(definition);
 
   const path = writePath(kind, transaction, {
     cleanup: definition.cleanup,
@@ -721,6 +745,9 @@ export const build = (
             attempt,
           ),
       };
+
+      if (definition.onOffsetGone !== undefined)
+        Object.assign(bound, { onOffsetGone: definition.onOffsetGone });
 
       if (generationOutputs.size > 0)
         Object.assign(bound, { [GenerationOutputs]: generationOutputs });

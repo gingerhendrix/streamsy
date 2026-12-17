@@ -26,6 +26,12 @@ export const PinnedRange = Schema.Struct({
    * and a process that does not know it ignores it. It is not part of the unit key.
    */
   firstOffset: Schema.optionalKey(Offset),
+  /**
+   * The trim point of the stream at the read, when it had one. A custom compact can put another
+   * message at the first offset, and then only the trim point has changed. Like `firstOffset`,
+   * it is optional and not part of the unit key.
+   */
+  horizon: Schema.optionalKey(Offset),
   upToDate: Schema.optionalKey(Schema.Boolean),
   ...terminal,
 });
