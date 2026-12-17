@@ -102,6 +102,7 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 - Calling `update` on a missing row is a no-op. A patch field set to `undefined` removes the field, and a patch that changes the key field to another value throws `TypeError`.
 - `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN`, `Infinity` and `""` throw `TypeError`.
 - The engine runs `optimistic` once when the Command runs. If that run throws, nothing is sent: a `tx.at` params value that cannot form a stream id fails the Command with `InvalidStreamParams`, and any other throw is a defect. A later replay that throws writes nothing and is logged once with `Effect.logError`. Neither case sets `status.lastFailure`.
+- When a stream that the mutation read or wrote delivers a `reset` or completes a snapshot, the engine drops all of the mutation's optimistic rows. The Command then succeeds at once if the server already accepted the write, and otherwise ends with the server's answer. See [Snapshots and resets](/docs/sync/engine#snapshots-and-resets).
 
 ### Confirm a write
 
