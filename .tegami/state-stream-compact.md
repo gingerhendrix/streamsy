@@ -24,6 +24,6 @@ Before the first compact in production, read [Compact](https://streamsy.dev/docs
 - A SQLite file shrinks only after a `VACUUM`.
 - Release the `@streamsy/sync` version that drops optimistic writes at a snapshot to your clients first.
 
-A projection that retries a pinned unit now fails with `RangeUnreproducible` when the messages of the unit no longer end at the pinned offset.
+A projection that retries a pinned unit now fails with `RangeUnreproducible` when a compact removed a message of the unit. The checkpoint stores the offset of the first message of a pinned unit for this. Earlier versions ignore that field, and pins without it still load. An input over `RemoteStreams` has no such check.
 
-**Breaking change:** this affects only code that implements the protocol or storage itself. A custom `Writer` must add `compact`, and it can fail with `NotSupported`. A custom `StorageShape` must handle the new operation `ReplacePrefix` in `mutate`, and an exhaustive match on `Operation`, `OperationResult` or `MutationRejected.reason` must add the new cases. See [Replace a prefix](https://streamsy.dev/docs/storage/adapter#replace-a-prefix).
+**Breaking change:** this affects only code that implements the protocol or storage itself. A custom `Writer` must add `compact`, and it can fail with `NotSupported`. A custom `StorageShape` must handle the new operation `ReplacePrefix` in `mutate`, with its preconditions `expectedCreatedAt` and `expectedOldest`, and an exhaustive match on `Operation`, `OperationResult` or `MutationRejected.reason` must add the new cases. See [Replace a prefix](https://streamsy.dev/docs/storage/adapter#replace-a-prefix).
