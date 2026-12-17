@@ -1,4 +1,4 @@
-import { Offset, ZERO_OFFSET } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { Array, Record } from "effect";
 import { issueStatuses } from "@streamsy/issue-tracker-demo-contract/state-schema";
 import { emptyRows, workspaceView, type Rows } from "../src/domain/workspace.ts";
@@ -72,7 +72,7 @@ export const receivedViews = (
   changes: ReadonlyArray<StateEvent>,
   caughtUp = true,
   previous: Rows = emptyRows,
-  offset: Offset = ZERO_OFFSET,
+  offset = Offset.make("0000000000000001_0000000000000000"),
 ) => {
   const rows = applyChanges(previous, changes);
   const workspace = workspaceView(rows, []);

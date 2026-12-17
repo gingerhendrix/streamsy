@@ -1,5 +1,5 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Array, Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -46,7 +46,7 @@ const produce = Effect.gen(function* () {
       DurableState.changes(
         ref,
         [DurableState.upsert("label", label), DurableState.upsert("label", removed)],
-        { txid: ZERO_OFFSET },
+        { txid: "seed" },
       ),
     );
   yield* Projection.run(tracker.at({ workspaceId: "live" }));

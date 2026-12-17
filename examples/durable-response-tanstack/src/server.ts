@@ -1,11 +1,22 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/abort-controller-in-effect -- Scope owns native TanStack controllers and Promise writer tasks at the framework adapter boundary. */
 import { Http } from "@streamsy/http";
-import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { listener } from "@streamsy/http/bun";
 import { BunStorage } from "@streamsy/storage/bun";
 import { toDurableStreamResponse } from "@durable-streams/tanstack-ai-transport";
 import { RUN_CANCEL_REASON } from "@tanstack/ai";
-import { Array, DateTime, Effect, Layer, Predicate, Schema, Semaphore, Scope } from "effect";
+import {
+  Array,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  Semaphore,
+  Scope,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { ChatRequest, Id, StopRequest, responsePath } from "./contract.ts";
 import { scriptedModel, type Running } from "./model.ts";
@@ -68,6 +79,13 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
           .head()
           .pipe(Effect.catchTag("StreamNotFound", () => Effect.void));
 
+      /** Whether anything was written to the response. One page from the start is enough. */
+      const hasItems = (id: string) =>
+        responses
+          .at({ id })
+          .read({ offset: "-1" })
+          .pipe(Stream.runHead, Effect.map(Option.exists((page) => page.items.length > 0)));
+
       const probe = (replay: boolean) =>
         badRequest(
           Effect.gen(function* () {
@@ -124,7 +142,7 @@ const routes = (port: number, owner: ReturnType<typeof nativeRuns>) =>
               if (!stored)
                 return json({ error: "Prepare the response before sending" }, { status: 404 });
 
-              if (owner.running.has(id) || stored.closed || stored.offset !== ZERO_OFFSET)
+              if (owner.running.has(id) || stored.closed || (yield* hasItems(id)))
                 return json({ error: "Response already started" }, { status: 409 });
 
               const run: Running = {
