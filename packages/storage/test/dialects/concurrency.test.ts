@@ -124,6 +124,40 @@ for (const dialect of dialects) {
   const url = dialect.url;
   describe.skipIf(url === undefined)(`${dialect.name} writer races`, () => {
     test(
+      `expectedOffset "-1" lets one of two first writers in (${RACES} races)`,
+      async () => {
+        if (url === undefined) return;
+
+        const races = await Effect.runPromise(
+          withHosts(dialect, url, (left, right) =>
+            Effect.forEach(
+              globalThis.Array.from({ length: RACES }, (_, index) => index),
+              Effect.fnUntraced(function* (index) {
+                const id = StreamId.make(`race/first-${index}`);
+                yield* left.writer.create(id, { contentType });
+
+                const append = ({ writer }: Host) =>
+                  writer
+                    .append(id, { data: payload(1), contentType, expectedOffset: "-1" })
+                    .pipe(Effect.result, Effect.map(tagOf));
+
+                const tags = yield* Effect.all([append(left), append(right)], { concurrency: 2 });
+                const { length } = yield* left.storage.messages(id, {});
+
+                return `${Array.join(Array.sort(tags, Order.String), " ")} ${length}`;
+              }),
+            ),
+          ),
+        );
+
+        expect(races).toEqual(
+          globalThis.Array.from({ length: RACES }, () => "OffsetMismatch ok 1"),
+        );
+      },
+      TIMEOUT_MS,
+    );
+
+    test(
       `${APPENDS} parallel appends from two pools give one gap-free stream`,
       async () => {
         if (url === undefined) return;

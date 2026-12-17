@@ -83,7 +83,8 @@ const fixture = Effect.gen(function* () {
   const results: unknown[] = [];
   results.push(yield* Streams.create(address));
   results.push(yield* Streams.create(address));
-  results.push(yield* Streams.append(address, [{ id: 1 }, { id: 2 }]));
+  results.push(yield* Streams.append(address, [{ id: 1 }, { id: 2 }], { expectedOffset: "-1" }));
+  results.push(yield* Effect.flip(Streams.append(address, [{ id: 0 }], { expectedOffset: "-1" })));
   results.push(yield* Streams.append(address, [{ id: 3 }]));
   results.push(yield* batches(Streams.read(address)));
   results.push(yield* Streams.head(address));

@@ -1,5 +1,5 @@
 import { Record as EffectRecord, Schema } from "effect";
-import { Offset, StreamId } from "../schema/index.ts";
+import { InputOffset, Offset, StreamId } from "../schema/index.ts";
 
 /** Protocol rejections. Optional create reasons reflect the public HTTP wire's loss of detail. */
 export class StreamNotFound extends Schema.TaggedError<StreamNotFound>()("StreamNotFound", {
@@ -27,7 +27,8 @@ export class StreamClosed extends Schema.TaggedError<StreamClosed>()("StreamClos
 
 export class OffsetMismatch extends Schema.TaggedError<OffsetMismatch>()("OffsetMismatch", {
   id: StreamId,
-  expected: Offset,
+  /** The `expectedOffset` that the caller sent. `"-1"` expects that nothing was ever appended. */
+  expected: InputOffset,
   actual: Offset,
 }) {
   override get message(): string {

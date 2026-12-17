@@ -1,4 +1,4 @@
-import type { Offset } from "../schema/index.ts";
+import type { InputOffset, Offset } from "../schema/index.ts";
 
 export type { CreateOptions } from "../policy/options.ts";
 
@@ -22,13 +22,12 @@ export interface AppendOptions {
   readonly close?: boolean;
   /**
    * Optimistic-concurrency precondition: append only if the stream's tail
-   * offset still equals this offset. On mismatch the append fails with a
-   * `conflict`/`expected-offset` result carrying the actual tail, and no
-   * state (messages, close flag, producer state) is changed. `ZERO_OFFSET`
-   * means "append only if the stream is still empty". Streamsy extension to
-   * the Durable Streams protocol.
+   * offset still equals this offset. `"-1"` means "append only if nothing was
+   * ever appended". On mismatch the append fails with `OffsetMismatch`
+   * carrying the actual tail, and no state (messages, close flag, producer
+   * state) is changed. Streamsy extension to the Durable Streams protocol.
    */
-  readonly expectedOffset?: Offset;
+  readonly expectedOffset?: InputOffset;
 }
 
 /** Append options for a typed address. The address supplies the body and its content type. */

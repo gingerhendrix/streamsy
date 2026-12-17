@@ -63,6 +63,42 @@ it("rejects malformed cursor and producer tuple fields at ingress", async () => 
   }
 });
 
+it("Stream-Expected-Offset: -1 appends only if nothing was ever appended", async () => {
+  const edge = HttpRouter.toWebHandler(
+    protocolRoutes({}).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
+    { disableLogger: true },
+  );
+
+  const append = (expected: string) =>
+    edge.handler(
+      new Request("http://x/s", {
+        method: "POST",
+        headers: { "content-type": "text/plain", "stream-expected-offset": expected },
+        body: "x",
+      }),
+    );
+
+  try {
+    await edge.handler(
+      new Request("http://x/s", { method: "PUT", headers: { "content-type": "text/plain" } }),
+    );
+    const invalid = await append("now");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.text()).toBe("Invalid expected offset");
+
+    const first = await append("-1");
+    expect(first.status).toBe(204);
+    const tail = first.headers.get("stream-next-offset");
+    expect(tail).toBe("0000000000000001_0000000000000000");
+
+    const second = await append("-1");
+    expect(second.status).toBe(409);
+    expect(second.headers.get("stream-next-offset")).toBe(tail);
+  } finally {
+    await edge.dispose();
+  }
+});
+
 it("reads the unread body to its end when an append is rejected at ingress", async () => {
   const edge = HttpRouter.toWebHandler(
     protocolRoutes({}).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),

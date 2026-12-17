@@ -8,7 +8,7 @@ import {
   type ReadNextResult,
   type ReadResult,
 } from "@streamsy/core";
-import { type Offset, StreamId } from "@streamsy/core";
+import { type InputOffset, StreamId } from "@streamsy/core";
 import {
   InvalidReadRequest,
   StreamNotFound,
@@ -42,7 +42,7 @@ export interface DecodeContext {
   readonly source?: StreamId;
   /** Resolved by the remote Layer for bodyless reads lacking Content-Type. */
   readonly contentType?: string;
-  readonly expectedOffset?: Offset;
+  readonly expectedOffset?: InputOffset;
   /** The request carried a producer tuple; 204 with state decodes as Duplicate. */
   readonly producer?: boolean;
 }

@@ -75,6 +75,29 @@ const observe = async (response: Response) => {
   };
 };
 
+// CPU-bound: one workerd harness.
+test(
+  "a Durable Object accepts Stream-Expected-Offset: -1 only for the first append",
+  { timeout: 30_000 },
+  async () => {
+    const harness = await makeHarness("worker-by-key.ts");
+
+    const first = (expected: string) =>
+      dispatch(harness, "/streams/p/first", {
+        method: "POST",
+        body: "a",
+        headers: { "content-type": "text/plain", "stream-expected-offset": expected },
+      });
+
+    expect((await put(harness, "/streams/p/first", "")).status).toBe(201);
+    expect((await first("now")).status).toBe(400);
+    expect((await first("-1")).status).toBe(204);
+    const refused = await first("-1");
+    expect(refused.status).toBe(409);
+    expect(refused.headers.get("stream-next-offset")).toBe("0000000000000001_0000000000000000");
+  },
+);
+
 // CPU-bound: one workerd harness and a Bun host compared over many fork requests.
 // A loaded machine passes the default 5 s.
 test(

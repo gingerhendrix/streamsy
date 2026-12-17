@@ -1,9 +1,9 @@
 // The accepted storage contract explicitly names StorageShape.
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
-import { Array, Clock, Effect, Predicate, Option } from "effect";
+import { Array, Clock, Effect, Predicate, Option, Schema } from "effect";
 import type { StorageShape } from "../storage/storage.ts";
-import { ProducerId, type StreamId, type StreamLifecycle } from "../schema/index.ts";
-import { next } from "../offset/index.ts";
+import { InputOffset, ProducerId, type StreamId, type StreamLifecycle } from "../schema/index.ts";
+import { ZERO_OFFSET, next } from "../offset/index.ts";
 import { contentTypeMatches } from "../policy/content-type-matcher.ts";
 import { frameMessages } from "../policy/message-framer.ts";
 import {
@@ -31,6 +31,8 @@ import { Operations } from "../storage/mutation.ts";
  * each round has one winner, so N parallel writers can need N replans.
  */
 export const APPEND_REPLAN_LIMIT = 64;
+
+const isInputOffset = Schema.is(InputOffset);
 
 export const append = Effect.fnUntraced(function* (
   storage: StorageShape,
@@ -74,6 +76,10 @@ export const append = Effect.fnUntraced(function* (
     if (options.data.byteLength === 0 && !closeOnly)
       return yield* new InvalidAppendRequest({ id, message: "Empty append" });
 
+    // "now" names no fixed position, so it cannot be a precondition. The types exclude it.
+    if (options.expectedOffset !== undefined && !isInputOffset(options.expectedOffset))
+      return yield* new InvalidAppendRequest({ id, message: "Invalid expected offset" });
+
     if (closeOnly && record.lifecycle.closed)
       return AppendResult.Appended({ offset: record.currentOffset, closed: true });
 
@@ -95,7 +101,12 @@ export const append = Effect.fnUntraced(function* (
     )
       return yield* new AppendConflict({ id, reason: "sequence", message: "Sequence conflict" });
 
-    if (options.expectedOffset !== undefined && options.expectedOffset !== record.currentOffset)
+    // The tail never moves back, so "-1" matches only a stream that nothing was appended to.
+    if (
+      options.expectedOffset !== undefined &&
+      (options.expectedOffset === "-1" ? ZERO_OFFSET : options.expectedOffset) !==
+        record.currentOffset
+    )
       return yield* new OffsetMismatch({
         id,
         expected: options.expectedOffset,

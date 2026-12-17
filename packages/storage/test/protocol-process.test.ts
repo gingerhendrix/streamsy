@@ -117,7 +117,7 @@ test("separate protocol processes preserve CAS, producer fencing, restart, linea
         filename,
         id: "race",
         data: "right",
-        expectedOffset: ZERO_OFFSET,
+        expectedOffset: "-1",
         waitUntil,
       }),
     ),
