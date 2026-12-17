@@ -51,6 +51,8 @@ export interface Read<A> {
   readonly slice: Slice<A>;
   /** Stored messages before filtering, used to reproduce a pinned range. */
   readonly count: number;
+  /** The offset of the first stored message, when the reader gave offsets. */
+  readonly firstOffset?: Offset | undefined;
 }
 
 /** One bounded read after `from`; retain input history and never reuse a deleted stream id. */
@@ -103,7 +105,8 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       input,
       reason: new InvalidSource({ message: `Read of ${address.id} did not advance past ${from}` }),
     });
-  const decoded = yield* decodeMessages(input, address, result.messages, pageOffsets(result));
+  const offsets = pageOffsets(result);
+  const decoded = yield* decodeMessages(input, address, result.messages, offsets);
 
   const slice = {
     from,
@@ -113,7 +116,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
     closed: result.closed,
   };
 
-  return { slice, count: result.messages.length };
+  return { slice, count: result.messages.length, firstOffset: offsets?.[0] };
 });
 
 /** Empty reads know all their offsets; malformed metadata is treated as unavailable. */
@@ -276,8 +279,14 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
       return yield* unreproducible("the input is shorter than the pin");
   }
 
-  // A compact can replace messages of the range, and the count then ends at another message. A
-  // remote read carries no message offsets, so only a local input has this check.
+  // A compact that removed a message of the range puts a new offset first. A pin from before
+  // `firstOffset` has only the end to check, where the count can still meet the same offset. A
+  // remote read carries no message offsets, so only a local input has these checks.
+  const first = offsets?.[0];
+
+  if (first !== undefined && range.firstOffset !== undefined && first !== range.firstOffset)
+    return yield* unreproducible(`its first message is at ${first}, not ${range.firstOffset}`);
+
   const end = offsets?.at(-1);
 
   if (end !== undefined && end !== range.nextOffset)
@@ -298,6 +307,8 @@ export interface Pass<Inputs extends InputMap> {
   readonly slices: Slices<Inputs>;
   readonly items: number;
   readonly counts: Record<string, number>;
+  /** The offset of the first stored message of each input whose reader gave offsets. */
+  readonly firstOffsets: Record<string, Offset>;
 }
 
 /** Read one server page per input in declaration order. */
@@ -308,6 +319,7 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
 ): Effect.fn.Return<Pass<Inputs>, ProjectionFault, InputServices<Inputs>> {
   const slices: Record<string, Slice<unknown>> = {};
   const counts: Record<string, number> = {};
+  const firstOffsets: Record<string, Offset> = {};
   let items = 0;
 
   for (const [name, address] of inputEntries(inputs)) {
@@ -317,11 +329,13 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
     items += read.slice.items.length;
 
     if (read.count > 0) counts[name] = read.count;
+
+    if (read.firstOffset !== undefined) firstOffsets[name] = read.firstOffset;
   }
 
   // SAFETY: `slices` has exactly the keys of `inputs`, each read through that input's codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: TypeScript cannot correlate Object.entries keys with each decoded input codec.
-  return { slices: slices as Slices<Inputs>, items, counts };
+  return { slices: slices as Slices<Inputs>, items, counts, firstOffsets };
 });
 
 /** Tagged items in declaration order, then stream order within each input. */

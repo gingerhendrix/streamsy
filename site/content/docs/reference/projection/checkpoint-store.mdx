@@ -320,7 +320,7 @@ A `Loaded` is the result of `load`: the stored record, or `None`, and its token.
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
 import type * as Checkpoint from "@streamsy/projection/checkpoint";
-import type { InputOffset } from "@streamsy/core";
+import type { InputOffset, Offset } from "@streamsy/core";
 import { same, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface CheckpointRecord {
@@ -332,6 +332,7 @@ interface CheckpointRecord {
         readonly from: InputOffset;
         readonly nextOffset: InputOffset;
         readonly count: number;
+        readonly firstOffset?: Offset;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -367,6 +368,7 @@ interface EncodedCheckpointRecord {
         readonly from: string;
         readonly nextOffset: string;
         readonly count: number;
+        readonly firstOffset?: string;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -411,6 +413,8 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 | `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                     |
 | `state`    | The state as JSON                                                                                                                             |
 | `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
+
+`firstOffset` of a pending range is the storage offset of its first message, when the reader gave offsets. A retry that finds another first message fails with `RangeUnreproducible`. A pin without it still loads, and it is not part of the unit key.
 
 `pending.quiet` holds the handler-visible slice (`from`, `nextOffset`, `upToDate`) of each input that has no range in the pinned unit, so a retry shows that input as the first attempt did. It is not part of the unit key.
 

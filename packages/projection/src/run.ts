@@ -24,7 +24,7 @@ import {
   type CheckpointRecord,
   type Identity,
 } from "./checkpoint-store.ts";
-import type { InputOffset } from "@streamsy/core";
+import type { InputOffset, Offset } from "@streamsy/core";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -55,6 +55,9 @@ import {
   ProjectionParamsAttribute,
 } from "@streamsy/core/internal";
 import { GenerationOutputs } from "./per-generation.ts";
+
+const firstOffsetOf = (firstOffset: Offset | undefined) =>
+  firstOffset === undefined ? {} : { firstOffset };
 
 /** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
 export interface PassResult<Inputs extends InputMap = InputMap> {
@@ -207,6 +210,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     });
   let batch: Slices<Inputs>;
   let counts: Record<string, number>;
+  let firstOffsets: Record<string, Offset | undefined>;
   let count = 0;
   let due = pending?.due;
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
@@ -223,6 +227,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
 
   if (pending !== undefined) {
     counts = Record.map(pending.ranges, (range) => range.count);
+    firstOffsets = Record.map(pending.ranges, (range) => range.firstOffset);
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
@@ -254,6 +259,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     batch = read.slices;
     count = read.items;
     counts = read.counts;
+    firstOffsets = read.firstOffsets;
 
     const terminal = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
@@ -295,7 +301,13 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     (slice) => slice.gone === true,
   );
 
-  const ranges = pending?.ranges ?? (dueOnly ? {} : readRanges);
+  // The handler sees these ranges, so the pin's own `firstOffset` stays out of them.
+  const ranges: Record<string, Range> =
+    pending === undefined
+      ? dueOnly
+        ? {}
+        : readRanges
+      : Record.map(pending.ranges, ({ firstOffset: _firstOffset, ...range }) => range);
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
@@ -424,6 +436,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
         {
           ...range,
           count: Option.getOrElse(Record.get(counts, name), () => 0),
+          ...firstOffsetOf(Option.getOrUndefined(Record.get(firstOffsets, name))),
           closed: batch[name]?.closed ?? false,
           upToDate: batch[name]?.upToDate ?? false,
         },

@@ -48,7 +48,7 @@ Two things in the old messages do not survive:
 - **`txid`:** The snapshot copies the last upsert of each live row byte for byte, with its headers. So a `txid` survives only for the last write of each live row. The `txid` of an earlier write, or of a delete, is gone. Do not wait for a `txid` that a compact can have removed.
 - **The number of changes:** A handler that counts changes, and does not keep rows, sees the rows of the snapshot as new upserts if it was behind `through`. Let such a projection pass `through` before you compact.
 
-A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop part way through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). Streamsy finds this from the offset at which the messages end, so it can miss a snapshot with exactly as many messages as it replaced, and an input over `RemoteStreams` has no such check. Run pinned projections past `through` before you compact.
+A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop part way through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). The pin holds the offset of the first message of the unit, so the retry finds every compact that removed one of its messages. The limit is an input over `RemoteStreams`, which carries no message offsets: there a retry can read the snapshot in place of the old messages. Run pinned projections past `through` before you compact.
 
 ## Before the first compact in production
 
