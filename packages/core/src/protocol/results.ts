@@ -43,6 +43,11 @@ export const CreateResult = Data.taggedEnum<CreateResult>();
 
 export const AppendResult = Data.taggedEnum<AppendResult>();
 
+export interface TrimResult {
+  /** How many messages were removed. 0 when there was nothing to remove. */
+  readonly removed: number;
+}
+
 export interface ReadResult {
   readonly contentType: string;
   readonly messages: ReadonlyArray<ReadMessage>;

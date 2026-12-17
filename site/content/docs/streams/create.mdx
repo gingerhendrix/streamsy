@@ -113,6 +113,7 @@ Forks cannot cross storage Layers. On Cloudflare, the source and child must live
 | `ForkSourceNotFound`   | The source does not exist, expired, or lives on another storage owner                                                               |
 | `InvalidForkRequest`   | `forkOffset` is invalid or past the source tail, `forkSubOffset` exceeds the next message, or JSON `initialData` is invalid         |
 | `CreateConflict`       | Child ID exists with different options, or source was removed while forks still reference it (`reason: "fork-source-soft-deleted"`) |
+| `CreateConflict`       | The source was [compacted](/docs/streams/compact#forks) (no `reason`)                                                               |
 | `NotSupported`         | The storage backend does not support forks                                                                                          |
 | `InvalidStreamParams`  | A child or source parameter value cannot form a valid stream ID                                                                     |
 

@@ -75,6 +75,9 @@ export { isStreamsyOffset, isValid as isValidOffset } from "../offset/index.ts";
 /** The tail of a Streamsy stream that nothing was appended to. Callers use `"-1"`. */
 export { ZERO_OFFSET } from "../offset/index.ts";
 
+/** Where `ReplacePrefix` puts its head, and how storage sees an earlier one. */
+export { headOffset, isPrefixReplaced, startsWithHead } from "../offset/index.ts";
+
 /** The memory `StorageOwner` layer, without the protocol layer on top. */
 export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memory/layer.ts";
 

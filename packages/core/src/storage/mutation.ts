@@ -15,6 +15,13 @@ export const ProducerPrecondition = Schema.Struct({
   next: ProducerState,
 });
 
+/** One message of the head that a `ReplacePrefix` stores. */
+export const HeadMessage = Schema.Union([
+  /** Copy the stored message at this offset, which is at or below `through`, byte for byte. */
+  Schema.TaggedStruct("Copy", { offset: StreamsyOffset }),
+  Schema.TaggedStruct("Write", { data: Schema.Uint8Array }),
+]);
+
 export const Operation = Schema.Union([
   Schema.TaggedStruct("Create", {
     record: StreamRecord,
@@ -34,6 +41,26 @@ export const Operation = Schema.Union([
     reason: Schema.Literals(["delete", "expiry"]),
     expectedExpiresAtMs: Schema.optionalKey(Schema.Finite),
   }),
+  /**
+   * Remove every message at or below `through` and store `head` in their place. Message `k` of
+   * `n` goes to sub-offset `k` of the sequence before `through`, and the last one to `through`.
+   * Each gets the append time of the message that was at `through`. The stream record does not
+   * change. When an earlier head already covers `through`, or no message is at or below it, the
+   * operation applies with `removed: 0` and writes nothing.
+   */
+  Schema.TaggedStruct("ReplacePrefix", {
+    streamId: StreamId,
+    through: StreamsyOffset,
+    /** `createdAt` of the stream that the head was planned from. */
+    expectedCreatedAt: Schema.Finite,
+    /**
+     * The oldest message of the stream itself, read before the head was planned. Every replace
+     * that removes a message moves it, so it shows that the planned messages are still there.
+     * It is checked only when there is something to remove.
+     */
+    expectedOldest: StreamsyOffset,
+    head: Schema.Array(HeadMessage),
+  }),
 ]);
 
 export const Mutation = Schema.Struct({ operations: Schema.NonEmptyArray(Operation) });
@@ -43,6 +70,7 @@ export const OperationResult = Schema.Union([
   Schema.TaggedStruct("Appended", { record: StreamRecord }),
   Schema.TaggedStruct("Purged", { record: StreamRecord }),
   Schema.TaggedStruct("SoftDeleted", { record: StreamRecord }),
+  Schema.TaggedStruct("PrefixReplaced", { record: StreamRecord, removed: Schema.Finite }),
 ]);
 
 /** The success channel of a storage mutation contains only applied operation results. */
@@ -61,11 +89,19 @@ export class MutationRejected extends Schema.TaggedError<MutationRejected>()("Mu
     "gone",
     "fork-source-gone",
     "expiry-mismatch",
+    /** `ReplacePrefix`: no message is at `through`. */
+    "unknown-offset",
+    /** `ReplacePrefix` on a fork or a fork source, or a fork of a stream that starts with a head. */
+    "forked",
+    /** `ReplacePrefix`: another `createdAt` or oldest message, or a message to copy is missing. */
+    "changed",
   ]),
   record: Schema.Option(StreamRecord),
 }) {}
 
 export type ProducerPrecondition = typeof ProducerPrecondition.Type;
+
+export type HeadMessage = typeof HeadMessage.Type;
 
 export type Operation = typeof Operation.Type;
 
@@ -80,6 +116,8 @@ export type MutationApplied = typeof MutationApplied.Type;
  * objects and do not validate; storage decodes at its own boundary.
  */
 export const Operations = Data.taggedEnum<Operation>();
+
+export const HeadMessages = Data.taggedEnum<HeadMessage>();
 
 export const OperationResults = Data.taggedEnum<OperationResult>();
 

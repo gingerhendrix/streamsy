@@ -6,6 +6,9 @@ import {
   fitKey,
   buildStorageOwner,
   OwnerBackend,
+  headOffset,
+  isPrefixReplaced,
+  startsWithHead,
   type OwnerRecordsApi,
   ZERO_OFFSET,
 } from "@streamsy/core/internal";
@@ -33,10 +36,13 @@ import {
   StoredMessage,
   StreamId,
   StreamRecord,
+  type HeadMessage,
+  HeadMessages,
   type Mutation,
   type MutationApplied,
   MutationRejected,
   Mutations,
+  type Operation,
   OperationResults,
   type OperationResult,
   type RecordPatch,
@@ -438,6 +444,230 @@ const insertMessages = (
     { discard: true },
   );
 
+type ReplacePrefix = Extract<Operation, { _tag: "ReplacePrefix" }>;
+
+/** The most offsets in the JSON array of one copy statement. */
+const COPY_CHUNK = 1000;
+
+/** `COUNT(*)` is a bigint on Postgres and a number elsewhere. */
+interface CountDatabaseRow {
+  readonly count: number | bigint | string;
+}
+
+const countOf = (rows: ReadonlyArray<CountDatabaseRow>) => Number(rows[0]?.count ?? 0);
+
+/**
+ * The stored messages at `offsets`, as `m`, joined to the place `j` of each in the list.
+ * The offsets go in as one JSON array, because a statement can bind few parameters. The
+ * messages themselves are never parsed: Postgres refuses `\u0000` in JSON text and MySQL
+ * refuses a lone surrogate, and a stored message can hold both.
+ */
+const copySource = (
+  sql: SqlClient.SqlClient,
+  id: StreamId,
+  offsets: ReadonlyArray<StreamsyOffset>,
+) => {
+  const list = JSON.stringify(offsets);
+
+  return sql.onDialectOrElse({
+    pg: () =>
+      sql`json_array_elements_text(${list}::text::json) WITH ORDINALITY AS j(o, i)
+ JOIN streamsy_messages AS m ON m.stream_id = ${id} AND m.msg_offset = j.o`,
+    mysql: () =>
+      sql`JSON_TABLE(${list}, '$[*]' COLUMNS (
+ i FOR ORDINALITY, o VARCHAR(33) CHARACTER SET ascii COLLATE ascii_bin PATH '$')) AS j
+ JOIN streamsy_messages AS m ON m.stream_id = ${id} AND m.msg_offset = j.o`,
+    // CROSS JOIN makes SQLite read the list first and look up each offset by key. With a plain
+    // JOIN it can scan the whole stream for each offset: 54 s in place of 0.1 s on 16 MiB.
+    orElse: () =>
+      sql`json_each(${list}) AS j
+ CROSS JOIN streamsy_messages AS m ON m.stream_id = ${id} AND m.msg_offset = j.value`,
+  });
+};
+
+/** Copy the messages at `offsets` to the places `first` onward of the head. */
+const copyMessages = (
+  sql: SqlClient.SqlClient,
+  { streamId, through }: ReplacePrefix,
+  timestamp: number,
+  first: number,
+  offsets: ReadonlyArray<StreamsyOffset>,
+) => {
+  // The sequence and its separator. The place in the head is the sub-offset after it.
+  const sequence = headOffset(through, 0).slice(0, 17);
+  const source = copySource(sql, streamId, offsets);
+
+  return execute(
+    "mutate.copy-message",
+    sql.onDialectOrElse({
+      pg: () =>
+        sql`INSERT INTO streamsy_messages (stream_id, msg_offset, timestamp, data)
+ SELECT m.stream_id, ${sequence}::text || lpad((j.i - 1 + ${first}::int)::text, 16, '0'),
+ ${timestamp}::float8, m.data FROM ${source}`,
+      mysql: () =>
+        sql`INSERT INTO streamsy_messages (stream_id, msg_offset, timestamp, data)
+ SELECT m.stream_id, CONCAT(${sequence}, LPAD(CAST(j.i - 1 + ${first} AS UNSIGNED), 16, '0')),
+ ${timestamp}, m.data FROM ${source}`,
+      orElse: () =>
+        sql`INSERT INTO streamsy_messages (stream_id, msg_offset, timestamp, data)
+ SELECT m.stream_id, ${sequence} || printf('%016d', j.key + ${first}),
+ ${timestamp}, m.data FROM ${source}`,
+    }),
+  );
+};
+
+/** What preflight found at and below `through`. No entry means that nothing is to be removed. */
+interface PrefixFacts {
+  readonly removed: number;
+  /** The append time of the message at `through`. */
+  readonly timestamp: number;
+}
+
+/** The oldest message of the stream itself, without what a fork inherits. */
+const oldestOffset = (sql: SqlClient.SqlClient, operation: string, id: StreamId) =>
+  attempt(
+    operation,
+    sql<{ readonly msg_offset: string }>`SELECT msg_offset FROM streamsy_messages
+ WHERE stream_id = ${id} ORDER BY msg_offset LIMIT 1${lockingRead(sql, "share")}`,
+  ).pipe(
+    Effect.flatMap((rows) =>
+      rows[0] === undefined
+        ? Effect.undefined
+        : Schema.decodeEffect(StreamsyOffset)(rows[0].msg_offset).pipe(
+            Effect.mapError(corruptRow(operation, "streamsy_messages")),
+          ),
+    ),
+  );
+
+/**
+ * Check a `ReplacePrefix` before any write. Every copy must find its message here, because a
+ * rejection after the first write would leave it behind in a transaction that the caller owns.
+ * The lock on the stream keeps the answer true until the commit.
+ */
+const preflightReplace = (
+  sql: SqlClient.SqlClient,
+  operation: ReplacePrefix,
+  record: StreamRecord,
+): Effect.Effect<Option.Option<PrefixFacts>, MutationRejected["reason"] | StorageFault> =>
+  Effect.gen(function* () {
+    const { streamId: id, through } = operation;
+
+    if (record.config.createdAt !== operation.expectedCreatedAt)
+      return yield* Effect.fail("changed" as const);
+
+    if (record.lifecycle.forkedFrom !== undefined || (yield* hasDependents(sql, id)))
+      return yield* Effect.fail("forked" as const);
+
+    const oldest = yield* oldestOffset(sql, "mutate.preflight-prefix", id);
+
+    if (oldest === undefined || isPrefixReplaced(oldest, through)) return Option.none();
+
+    if (oldest !== operation.expectedOldest) return yield* Effect.fail("changed" as const);
+
+    const [last] = yield* attempt(
+      "mutate.preflight-prefix",
+      sql<{ readonly timestamp: number }>`SELECT timestamp FROM streamsy_messages
+ WHERE stream_id = ${id} AND msg_offset = ${through}${lockingRead(sql, "update")}`,
+    );
+
+    if (last === undefined) return yield* Effect.fail("unknown-offset" as const);
+
+    const copies = Array.flatMap(operation.head, (message) =>
+      HeadMessages.$is("Copy")(message) ? [message.offset] : [],
+    );
+
+    // MySQL cannot lock the JSON table, so this names the one to lock.
+    const shareMessages = sql.onDialectOrElse({
+      mysql: () => sql.literal(" FOR SHARE OF m"),
+      orElse: () => sql.literal(""),
+    });
+
+    for (const offsets of Array.chunksOf(copies, COPY_CHUNK)) {
+      const found = yield* attempt(
+        "mutate.preflight-copy",
+        sql<CountDatabaseRow>`SELECT COUNT(*) AS count FROM ${copySource(sql, id, offsets)}${shareMessages}`,
+      );
+
+      if (countOf(found) !== offsets.length) return yield* Effect.fail("changed" as const);
+    }
+
+    const removed = yield* attempt(
+      "mutate.preflight-prefix",
+      sql<CountDatabaseRow>`SELECT COUNT(*) AS count FROM streamsy_messages
+ WHERE stream_id = ${id} AND msg_offset <= ${through}${lockingRead(sql, "update")}`,
+    );
+
+    return Option.some({ removed: countOf(removed), timestamp: last.timestamp });
+  });
+
+/** Runs of the same kind, with the place of the first message of each. */
+const headRuns = (head: ReadonlyArray<HeadMessage>) => {
+  const runs: globalThis.Array<{
+    readonly first: number;
+    readonly messages: globalThis.Array<HeadMessage>;
+  }> = [];
+
+  for (const [index, message] of head.entries()) {
+    const run = runs.at(-1);
+
+    if (run?.messages[0]?._tag === message._tag) run.messages.push(message);
+    else runs.push({ first: index + 1, messages: [message] });
+  }
+
+  return runs;
+};
+
+/**
+ * Store the head, then delete the messages that it replaces. The places of the head are free:
+ * an append uses sub-offset 0, and an earlier head has a lower sequence. The last message moves
+ * to `through` at the end, after the message there is gone.
+ */
+const replacePrefix = (
+  sql: SqlClient.SqlClient,
+  operation: ReplacePrefix,
+  { timestamp }: PrefixFacts,
+) =>
+  Effect.gen(function* () {
+    const { head, streamId: id, through } = operation;
+
+    for (const { first, messages } of headRuns(head)) {
+      const copies = Array.flatMap(messages, (message) =>
+        HeadMessages.$is("Copy")(message) ? [message.offset] : [],
+      );
+
+      for (const [index, offsets] of Array.chunksOf(copies, COPY_CHUNK).entries())
+        yield* copyMessages(sql, operation, timestamp, first + index * COPY_CHUNK, offsets);
+
+      yield* insertMessages(
+        sql,
+        "mutate.head-message",
+        id,
+        Array.flatMap(messages, (message, index) =>
+          HeadMessages.$is("Write")(message)
+            ? [{ offset: headOffset(through, first + index), timestamp, data: message.data }]
+            : [],
+        ),
+      );
+    }
+
+    yield* execute(
+      "mutate.delete-prefix",
+      sql`DELETE FROM streamsy_messages
+ WHERE stream_id = ${id} AND msg_offset <= ${headOffset(through, 0)}`,
+    );
+    yield* execute(
+      "mutate.delete-prefix",
+      sql`DELETE FROM streamsy_messages WHERE stream_id = ${id} AND msg_offset = ${through}`,
+    );
+
+    if (head.length > 0)
+      yield* execute(
+        "mutate.head-message",
+        sql`UPDATE streamsy_messages SET msg_offset = ${through}
+ WHERE stream_id = ${id} AND msg_offset = ${headOffset(through, head.length)}`,
+      );
+  });
+
 const readProducer = (
   sql: SqlClient.SqlClient,
   operation: string,
@@ -488,8 +718,10 @@ const upsertProducer = (
 const preflight = (
   sql: SqlClient.SqlClient,
   mutation: Mutation,
-): Effect.Effect<void, MutationRejected | StorageFault> =>
+): Effect.Effect<ReadonlyMap<StreamId, PrefixFacts>, MutationRejected | StorageFault> =>
   Effect.gen(function* () {
+    const prefixes = new Map<StreamId, PrefixFacts>();
+
     for (const [index, operation] of mutation.operations.entries()) {
       const id = Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId;
       const current = yield* readRecord(sql, id, "update");
@@ -511,6 +743,15 @@ const preflight = (
               reason: "fork-source-gone",
               record: Option.none(),
             });
+
+          const oldest = yield* oldestOffset(
+            sql,
+            "mutate.preflight-fork-source",
+            operation.forkSource.id,
+          );
+
+          if (oldest !== undefined && startsWithHead(oldest))
+            return yield* new MutationRejected({ index, reason: "forked", record: Option.none() });
         }
 
         continue;
@@ -530,6 +771,19 @@ const preflight = (
             operation.expectedExpiresAtMs !== record.lifecycle.expiresAtMs)
         )
           return yield* new MutationRejected({ index, reason: "expiry-mismatch", record: current });
+        continue;
+      }
+
+      if (Predicate.isTagged(operation, "ReplacePrefix")) {
+        const facts = yield* preflightReplace(sql, operation, record).pipe(
+          Effect.mapError((error) =>
+            Predicate.isString(error)
+              ? new MutationRejected({ index, reason: error, record: current })
+              : error,
+          ),
+        );
+
+        if (Option.isSome(facts)) prefixes.set(id, facts.value);
         continue;
       }
 
@@ -567,7 +821,7 @@ const preflight = (
       }
     }
 
-    return undefined;
+    return prefixes;
   });
 
 const hasDependents = (sql: SqlClient.SqlClient, id: StreamId) =>
@@ -623,7 +877,7 @@ const applyMutation = (
 ): Effect.Effect<MutationApplied, MutationRejected | StorageFault> =>
   Effect.gen(function* () {
     yield* lockStreams(sql, lockIds(mutation));
-    yield* preflight(sql, mutation);
+    const prefixes = yield* preflight(sql, mutation);
     const records = new Map<StreamId, StreamRecord>();
     const results: globalThis.Array<OperationResult> = [];
 
@@ -658,6 +912,16 @@ const applyMutation = (
           yield* upsertProducer(sql, id, operation.producer.producerId, operation.producer.next);
         records.set(id, next);
         results.push(OperationResults.Appended({ record: next }));
+        continue;
+      }
+
+      if (Predicate.isTagged(operation, "ReplacePrefix")) {
+        const facts = prefixes.get(id);
+
+        if (facts !== undefined) yield* replacePrefix(sql, operation, facts);
+        results.push(
+          OperationResults.PrefixReplaced({ record: current, removed: facts?.removed ?? 0 }),
+        );
         continue;
       }
 
@@ -832,7 +1096,14 @@ const makeStorage = (sql: SqlClient.SqlClient, boundary: BoundaryRuntime): Stora
     return boundary
       .mutation({
         keys: [STORAGE_KEY],
-        ids,
+        // A replaced prefix leaves the tail as it is, so `committed` does not report it.
+        ids: Array.getSomes(
+          Array.map(mutation.operations, (operation, index) =>
+            Predicate.isTagged(operation, "ReplacePrefix")
+              ? Option.none()
+              : Option.fromUndefinedOr(ids[index]),
+          ),
+        ),
         effect: applyMutation(sql, mutation),
         retryable: (error) => Predicate.isTagged(error, "StorageFault") && error.isRetryable,
       })

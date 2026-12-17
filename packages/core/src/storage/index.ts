@@ -8,11 +8,13 @@ export { StorageCapabilities } from "./capabilities.ts";
 
 export {
   ProducerPrecondition,
+  HeadMessage,
   Operation,
   Mutation,
   OperationResult,
   MutationApplied,
   MutationRejected,
+  HeadMessages,
   Operations,
   OperationResults,
   Mutations,

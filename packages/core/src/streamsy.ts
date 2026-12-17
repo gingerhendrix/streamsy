@@ -6,6 +6,8 @@ export {
   group,
   Wildcard,
   type StreamHandle,
+  type StateOperations,
+  type OperationsOf,
   type ForkableStreamHandle,
   type StreamFamily,
   type StreamSingleton,

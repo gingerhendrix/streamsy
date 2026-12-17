@@ -110,29 +110,49 @@ export const shopStorage = Protocol.bindOwned(
 
 ## Mutations
 
-A mutation is a non-empty ordered list of `Create`, `Append`, and `Delete` operations.
+A mutation is a non-empty ordered list of `Create`, `Append`, `Delete`, and `ReplacePrefix` operations.
 
-| Precondition          | On            |
-| --------------------- | ------------- |
-| `expectedOffset`      | Append        |
-| `expectedClosed`      | Append        |
-| `producer`            | Append        |
-| `expectedExpiresAtMs` | Expiry delete |
+| Precondition          | On             |
+| --------------------- | -------------- |
+| `expectedOffset`      | Append         |
+| `expectedClosed`      | Append         |
+| `producer`            | Append         |
+| `expectedExpiresAtMs` | Expiry delete  |
+| `expectedCreatedAt`   | Replace prefix |
+| `expectedOldest`      | Replace prefix |
 
 Check every precondition before the mutation, in the same transaction. On the first failure, write nothing and answer `MutationRejected { index, reason, record }`.
 
-| Reason             | When                                                      |
-| ------------------ | --------------------------------------------------------- |
-| `offset`           | The tail is not `expectedOffset`                          |
-| `closed`           | `expectedClosed` does not match the stream's closed state |
-| `producer`         | The stored producer state is not the expected one         |
-| `exists`           | A create found an existing stream                         |
-| `not-found`        | An append or delete named a missing stream                |
-| `gone`             | The stream was removed                                    |
-| `fork-source-gone` | A create named a removed fork source                      |
-| `expiry-mismatch`  | An expiry delete found a renewed deadline                 |
+| Reason             | When                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `offset`           | The tail is not `expectedOffset`                                                                        |
+| `closed`           | `expectedClosed` does not match the stream's closed state                                               |
+| `producer`         | The stored producer state is not the expected one                                                       |
+| `exists`           | A create found an existing stream                                                                       |
+| `not-found`        | An append or delete named a missing stream                                                              |
+| `gone`             | The stream was removed                                                                                  |
+| `fork-source-gone` | A create named a removed fork source                                                                    |
+| `expiry-mismatch`  | An expiry delete found a renewed deadline                                                               |
+| `unknown-offset`   | A replace found no message at `through`                                                                 |
+| `forked`           | A replace named a fork or a fork source, or a create named a fork source that starts with a stored head |
+| `changed`          | A replace found another `createdAt` or another oldest message, or a message to copy is missing          |
 
 The protocol maps each reason to a typed error. An I/O failure is `StorageFault`, with `isRetryable`.
+
+### Replace a prefix
+
+`ReplacePrefix` carries a [`compact`](/docs/streams/compact). It removes every message at or below `through` and stores the messages of `head` in their place. Do all of these steps in one transaction that also locks out a fork of the stream:
+
+1. Check that `createdAt` equals `expectedCreatedAt`, or answer `changed`. Then check that the stream is not a fork and has no forks, or answer `forked`.
+2. Read the oldest message of the stream itself. When no message is at or below `through`, or the head of an earlier replace already covers `through`, answer `PrefixReplaced` with `removed: 0` and write nothing.
+3. Check that the oldest message is at `expectedOldest`, or answer `changed`. The caller read that offset before it planned the head, and every replace that removes a message moves it. So this check finds each replace that the plan did not see, also where a new message took the offset of a planned one.
+4. Check that a message is at `through`, or answer `unknown-offset`. Check that each `Copy` finds its message, or answer `changed`. A `Copy` can name any message at or below `through`, including the messages of an earlier head.
+5. Store message `k` of `n` at the offset with the sequence before `through` and sub-offset `k`, and the last message at `through`. Each message gets the append time of the message that was at `through`.
+6. Remove the old messages. Leave the stream record as it is, and publish no wake and no commit.
+
+`headOffset` from `@streamsy/core/internal` gives the offsets of the head, and `startsWithHead` and `isPrefixReplaced` make the checks of an earlier one.
+
+A stream whose oldest message has a sub-offset above 0 starts with a stored head. A fork `Create` of such a source answers `forked`. The checks of the shipped SQL stores run before any write, so a refused replace changes nothing in a transaction that the caller owns.
 
 ## Wakes
 
@@ -142,7 +162,7 @@ Each wake carries a `ChangeSnapshot` with `present`, `currentOffset`, `closed`, 
 - A `push` adapter keeps one pending wake for each subscriber.
 - Interrupting the subscriber, or closing the owner, releases the subscription.
 
-`committed` publishes once after the outer transaction commits, with every stream id that the transaction wrote. A rollback publishes nothing. Hold one scoped `PubSub` and set `committed` to `PubSub.subscribe(feed)`, so the subscription exists when the Effect returns. A caller that wants a `Stream` uses `Stream.fromSubscription`. Subscribers get no replay, and writes by other processes do not appear. Attached projections read `committed`. Readers read the coalesced `changes(id)`.
+`committed` publishes once after the outer transaction commits, with every stream id that the transaction created, appended to, or deleted. A rollback publishes nothing. Hold one scoped `PubSub` and set `committed` to `PubSub.subscribe(feed)`, so the subscription exists when the Effect returns. A caller that wants a `Stream` uses `Stream.fromSubscription`. Subscribers get no replay, and writes by other processes do not appear. Attached projections read `committed`. Readers read the coalesced `changes(id)`.
 
 ## Forks and expiry
 

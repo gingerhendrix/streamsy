@@ -306,6 +306,14 @@ export function layerProtocol(options: Options) {
             () => request.remove(id),
             (operation, response) => Response.remove(operation, response, { id }),
           ).pipe(Effect.tap(() => Effect.sync(() => types.forget(id)))),
+        compact: (id) =>
+          Effect.fail(
+            new NotSupported({
+              id,
+              feature: "compact",
+              hint: "Call compact in the process that owns the stream's storage",
+            }),
+          ),
       };
 
       return Context.make(StreamsReader, reader).pipe(Context.add(StreamsWriter, writer));

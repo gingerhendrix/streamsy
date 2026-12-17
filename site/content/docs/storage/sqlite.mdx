@@ -203,6 +203,10 @@ State tables and Views write on the storage owner's `SqlClient`, inside the owne
 
 > `The Views SQL client is outside the storage owner's transaction`
 
+## Shrink the file
+
+SQLite keeps the pages that a [compact](/docs/streams/compact) or a `remove` frees, and uses them for later writes. The file does not shrink until you run `VACUUM` on the database. `VACUUM` rewrites the whole file and cannot run in a transaction, so run it when the host is quiet.
+
 ## Next steps
 
 - [Durable Objects](/docs/storage/durable-objects) — Cloudflare Durable Object SQLite storage

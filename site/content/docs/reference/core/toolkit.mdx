@@ -20,6 +20,7 @@ import type {
   OffsetMismatch,
   ReadFailure,
   RemoveFailure,
+  TrimFailure,
 } from "@streamsy/core";
 import type { Effect, Function, Schedule, Stream } from "effect";
 ```
@@ -323,3 +324,18 @@ same<RemoveFailure, Core.RemoveFailure>(true);
 ```
 
 `remove` fails with `RemoveFailure`.
+
+### `TrimFailure`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { StreamsFault, TrimError } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type TrimFailure = TrimError | StreamsFault;
+// ---cut-after---
+same<TrimFailure, Core.TrimFailure>(true);
+```
+
+`compact` fails with `TrimFailure`.

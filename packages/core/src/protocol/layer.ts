@@ -5,6 +5,7 @@ import { Operations } from "../storage/mutation.ts";
 import { StreamsReader, StreamsWriter } from "./tags.ts";
 import { create } from "./create.ts";
 import { append } from "./append.ts";
+import { compact } from "./compact.ts";
 import { head, read, readNext } from "./read.ts";
 import { StreamNotFound, StreamGone, type RemoveError } from "./errors.ts";
 import { expireIfNeeded } from "./expiry.ts";
@@ -42,6 +43,7 @@ export const layer = (
         create: (id, opts) => create(storage, id, opts),
         fork: (id, source, opts) => create(storage, id, { ...opts, forkedFrom: source }),
         append: (id, opts) => append(storage, id, opts),
+        compact: (id, opts) => compact(storage, id, opts),
         remove: Effect.fn("Protocol.remove")(function* (id): Effect.fn.Return<
           void,
           RemoveError | import("../fault.ts").StorageFault

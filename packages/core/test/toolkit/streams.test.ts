@@ -161,6 +161,7 @@ const rejecting = (
     create: unused,
     fork: unused,
     remove: unused,
+    compact: unused,
     append: () => Effect.fail(error),
   };
 

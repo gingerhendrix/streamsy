@@ -209,6 +209,23 @@ type MaySet<O, K extends PropertyKey> = O extends unknown
     : false
   : never;
 
+/**
+ * `through` is not a message offset of this stream, a State snapshot is open at `through`,
+ * a message at or below it does not decode, or the stream has a fork or is one.
+ */
+export class InvalidTrimRequest extends Schema.TaggedError<InvalidTrimRequest>()(
+  "InvalidTrimRequest",
+  { id: StreamId, message: Schema.String },
+) {}
+
+/** Why a compact was refused. HTTP has no route for it, so it is not a `ProtocolError`. */
+export type TrimError =
+  | StreamNotFound
+  | StreamGone
+  | InvalidTrimRequest
+  | StreamBusy
+  | NotSupported;
+
 export type RemoveError = StreamNotFound | StreamGone | StreamBusy;
 
 export type ProtocolError = HeadError | ReadNextError | CreateError | AppendError | RemoveError;
