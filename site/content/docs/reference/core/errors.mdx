@@ -88,20 +88,20 @@ An append fails with `StreamClosed` when the stream is closed. `offset` is the t
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset, StreamId } from "@streamsy/core";
+import type { InputOffset, Offset, StreamId } from "@streamsy/core";
 import { same, type Fields } from "./reference-check.ts";
 // ---cut-end---
 interface OffsetMismatch {
   readonly _tag: "OffsetMismatch";
   readonly id: StreamId;
-  readonly expected: Offset;
+  readonly expected: InputOffset;
   readonly actual: Offset;
 }
 // ---cut-after---
 same<OffsetMismatch, Fields<Core.OffsetMismatch>>(true);
 ```
 
-An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the offset that the append sent, and `actual` is the current tail. The append writes nothing. Pass `actual` back as `expectedOffset` to try again from the current tail. See [Conditional writes](/docs/streams/write#conditional-writes).
+An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the `expectedOffset` that the append sent, which can be `"-1"`, and `actual` is the current tail. The append writes nothing. Pass `actual` back as `expectedOffset` to try again from the current tail. See [Conditional writes](/docs/streams/write#conditional-writes).
 
 ### `AppendConflict`
 

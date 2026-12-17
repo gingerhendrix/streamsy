@@ -519,13 +519,13 @@ A `HEAD` answers with `content-type`, `stream-next-offset`, and `cache-control: 
 
 `POST` on the stream path appends the request body. `Http.routes` allows `POST` when [`access`](#httpaccess) is `"append"` or `"full"`, and answers 405 with an `allow` header when `access` is `"read"`.
 
-| Header                                          | Value                                                                   |
-| ----------------------------------------------- | ----------------------------------------------------------------------- |
-| `Content-Type`                                  | Stream content type. Required whenever the body is non-empty            |
-| `Stream-Closed`                                 | `true` closes the stream. An empty body closes without appending items  |
-| `Producer-Id`, `Producer-Epoch`, `Producer-Seq` | Producer position. Send all three, with whole numbers for epoch and seq |
-| `Stream-Expected-Offset`                        | `expectedOffset`                                                        |
-| `Stream-Seq`                                    | `seq`                                                                   |
+| Header                                          | Value                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Content-Type`                                  | Stream content type. Required whenever the body is non-empty                                     |
+| `Stream-Closed`                                 | `true` closes the stream. An empty body closes without appending items                           |
+| `Producer-Id`, `Producer-Epoch`, `Producer-Seq` | Producer position. Send all three, with whole numbers for epoch and seq                          |
+| `Stream-Expected-Offset`                        | `expectedOffset`: an offset, or `-1` to append only if nothing was ever appended. `now` gets 400 |
+| `Stream-Seq`                                    | `seq`                                                                                            |
 
 A JSON stream accepts a JSON array (storing each element as one message) or a single JSON value (storing one message). Non-JSON streams store the body as one message. The body cannot exceed `maxMessageSize` (1 MiB by default).
 

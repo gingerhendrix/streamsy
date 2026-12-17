@@ -124,7 +124,7 @@ Long polls return 204 with a cursor on timeout, and SSE responses close after `s
 
 Streamsy adds four extensions to the standard Durable Streams HTTP protocol:
 
-- **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
+- **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. The value `-1` appends only when nothing was ever appended. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
 - **`Stream-Touch: false` on `GET`:** Reads without renewing the stream's sliding TTL, and commits nothing. Projections read their inputs this way ([`Stream-Touch`](/docs/reference/http/protocol#stream-touch)).
 - **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
 - **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).

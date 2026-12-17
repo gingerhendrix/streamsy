@@ -416,7 +416,7 @@ With `Projection.Registry.layer` in `layer`, request handlers can control attach
 
 - **`registry.schedule(bindingOrBindings)`:** Schedules one or more bindings of a projection and reconciles the alarm once.
 - **`registry.retry(declarationOrBinding)`:** Makes failed or stopped marks due immediately and reconciles the alarm before returning.
-- **`registry.rescan(projectionOrId, FrontierClassOrStreamId)`:** Resets a trigger stream's stored cursor to `ZERO_OFFSET` and clears its stop after a bug fix. First attaches already read from zero, so new families do not need a rescan.
+- **`registry.rescan(projectionOrId, FrontierClassOrStreamId)`:** Resets a trigger stream's stored cursor to `"-1"` and clears its stop after a bug fix. First attaches already read from the start, so new families do not need a rescan.
 
 Read [Projection registry](/docs/projections/registry#registry-on-a-durable-object) for health checks, event streams, and `awaitOffset` lifetimes on Durable Objects.
 

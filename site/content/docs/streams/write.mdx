@@ -34,12 +34,12 @@ const write = Effect.gen(function* () {
 
 Both results include `offset` and `closed`, where `closed` is `true` if the stream is closed after the call.
 
-| Option           | Effect                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------- |
-| `close`          | `true` closes the stream after appending ([Close](#close))                                        |
-| `producer`       | A producer position so retries cannot write the same batch twice                                  |
-| `expectedOffset` | Appends only when the current tail equals this offset ([Conditional writes](#conditional-writes)) |
-| `seq`            | A writer sequence string that must sort strictly after the previous `seq` in string order         |
+| Option           | Effect                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `close`          | `true` closes the stream after appending ([Close](#close))                                                                                            |
+| `producer`       | A producer position so retries cannot write the same batch twice                                                                                      |
+| `expectedOffset` | Appends only when the current tail equals this offset, or with `"-1"` only when nothing was ever appended ([Conditional writes](#conditional-writes)) |
+| `seq`            | A writer sequence string that must sort strictly after the previous `seq` in string order                                                             |
 
 TypeScript requires at least one item in `items` unless `close: true` is set. JSON streams store each item as its own message and preserve item boundaries on reads, whereas byte streams concatenate one append into one message and die with a `RangeError` on any empty `Uint8Array` ([Byte streams](/docs/streams/declare#byte-streams)).
 
@@ -163,7 +163,7 @@ One `decide` call runs these steps:
 
 ### Manual `expectedOffset`
 
-Use `expectedOffset` directly when you already know the tail offset (such as `ZERO_OFFSET` to require an empty stream) or want custom retry control. On a mismatch, `append` writes nothing, leaves producer state untouched, and fails with `OffsetMismatch` carrying `expected` and `actual`:
+Use `expectedOffset` directly when you already know the tail offset or want custom retry control. Pass `"-1"` to append only if nothing was ever appended to the stream, for example to write a first item once. On a mismatch, `append` writes nothing, leaves producer state untouched, and fails with `OffsetMismatch` carrying `expected` and `actual`:
 
 ```ts
 // @include: write-reserve-orders
@@ -188,21 +188,21 @@ const reserveManual = (sku: string) =>
 
 `append` fails with `AppendFailure<O>` scoped to its options `O`: `OffsetMismatch` appears only when `expectedOffset` is passed, and `StaleEpoch` and `ProducerGap` appear only when `producer` is passed. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or any error from `spec.decide`.
 
-| `_tag`                | Cause                                                                                        |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                           |
-| `StreamGone`          | The stream was removed while forks still reference it                                        |
-| `StreamClosed`        | The stream is closed (`offset` is its tail)                                                  |
-| `AppendConflict`      | The stream uses another content type, or `seq` does not sort after the last one              |
-| `StreamBusy`          | Local storage lost 64 concurrent attempts in a row, or the remote server answered 503        |
-| `NotSupported`        | Remote Layer only: a `capabilities` flag is `false` for the option, or the server refused it |
-| `OffsetMismatch`      | With `expectedOffset` only: the tail does not equal `expectedOffset`                         |
-| `StaleEpoch`          | With `producer` only: `producerEpoch` is below the current epoch                             |
-| `ProducerGap`         | With `producer` only: `producerSeq` skipped a sequence number                                |
-| `EncodeFault`         | An item failed to encode with the class codec (nothing was written)                          |
-| `StorageFault`        | A local storage engine failed                                                                |
-| `TransportFault`      | The remote Layer could not send a request or read the response                               |
-| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                  |
+| `_tag`                | Cause                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `StreamNotFound`      | No stream exists for the ID, or the stream expired                                                                     |
+| `StreamGone`          | The stream was removed while forks still reference it                                                                  |
+| `StreamClosed`        | The stream is closed (`offset` is its tail)                                                                            |
+| `AppendConflict`      | The stream uses another content type, or `seq` does not sort after the last one                                        |
+| `StreamBusy`          | Local storage lost 64 concurrent attempts in a row, or the remote server answered 503                                  |
+| `NotSupported`        | Remote Layer only: a `capabilities` flag is `false` for the option, or the server refused it                           |
+| `OffsetMismatch`      | With `expectedOffset` only: the tail does not equal `expectedOffset`, or it is `"-1"` and the stream has had an append |
+| `StaleEpoch`          | With `producer` only: `producerEpoch` is below the current epoch                                                       |
+| `ProducerGap`         | With `producer` only: `producerSeq` skipped a sequence number                                                          |
+| `EncodeFault`         | An item failed to encode with the class codec (nothing was written)                                                    |
+| `StorageFault`        | A local storage engine failed                                                                                          |
+| `TransportFault`      | The remote Layer could not send a request or read the response                                                         |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                                            |
 
 Because typed handles send the class's content type, a content-type `AppendConflict` indicates an untyped writer created the stream with another content type ([What the server checks](/docs/servers/http#what-the-server-checks)).
 

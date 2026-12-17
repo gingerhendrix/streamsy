@@ -124,7 +124,7 @@ same<AppendCallOptions, Core.AppendCallOptions>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset } from "@streamsy/core";
+import type { InputOffset } from "@streamsy/core";
 import type { ProducerOptions } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
@@ -134,7 +134,7 @@ interface AppendOptions {
   readonly seq?: string;
   readonly producer?: ProducerOptions;
   readonly close?: boolean;
-  readonly expectedOffset?: Offset;
+  readonly expectedOffset?: InputOffset;
 }
 // ---cut-after---
 same<AppendOptions, Core.AppendOptions>(true);
@@ -149,7 +149,7 @@ same<AppendOptions, Core.AppendOptions>(true);
 | `seq`            | The `Stream-Seq` of the writer. Each `seq` must sort after the previous one, compared as strings    |
 | `producer`       | The producer position. The server accepts each position once                                        |
 | `close`          | `true` to close the stream after this append. With an empty body, the append only closes the stream |
-| `expectedOffset` | The append succeeds only when the tail is this offset                                               |
+| `expectedOffset` | The append succeeds only when the tail is this offset. `"-1"`: only when nothing was ever appended  |
 
 The append fails with `AppendConflict` when the content type differs from the stream, or when `seq` does not sort after the previous one. When `expectedOffset` differs from the tail, the append fails with `OffsetMismatch` and changes nothing: it writes no messages, does not close the stream, and does not update the producer state. `expectedOffset` is a Streamsy extension to the Durable Streams protocol. See [Conditional writes](/docs/streams/write#conditional-writes).
 

@@ -205,7 +205,7 @@ const program = Effect.gen(function* () {
 
 ## Offsets
 
-Every message has an opaque branded string [`Offset`](/docs/reference/core/ids-and-offsets#offset) that sorts in write order within its stream. Pass offsets returned by reads or writes back as `offset` or `expectedOffset`. `ZERO_OFFSET` marks the position before the first message on a Streamsy server. Never compare offsets from different streams.
+Every message has an opaque branded string [`Offset`](/docs/reference/core/ids-and-offsets#offset) that sorts in write order within its stream. Pass offsets returned by reads or writes back as `offset` or `expectedOffset`. `"-1"` marks the start of a stream: pass it as `offset` to read from the first message, or as `expectedOffset` to append only if nothing was ever appended. Never compare offsets from different streams.
 
 ## Results and errors
 
