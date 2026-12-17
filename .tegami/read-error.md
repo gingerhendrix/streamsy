@@ -16,10 +16,10 @@ const items = orders
   .pipe(Stream.catchTag("OffsetGone", () => orders.read({ offset: "-1" })));
 ```
 
-No Streamsy server removes old messages in this release, so none sends this error yet. The error is here first so that your code can handle it before a later release does.
+A reader gets it after a [trim](https://streamsy.dev/docs/streams/trim), or a `compact` with a `replace` function, that removed messages it did not read. The `compact` of a State stream never causes it.
 
 - **HTTP:** the answer is `410` with the header `Stream-Earliest-Offset` and `cache-control: no-store`. A `410` without the header still means that the stream was deleted. `RemoteStreams` reports the two as `OffsetGone` and `StreamGone`. An older client reports both as `StreamGone`.
-- **Projections:** an input that fails with `OffsetGone` stops its binding with `ProjectionFault` and reason `HistoryUnavailable`. The checkpoint stays.
+- **Projections:** an input that fails with `OffsetGone` stops its binding with `ProjectionFault` and reason `HistoryUnavailable`, unless `onOffsetGone` restarts it. The checkpoint stays.
 - **Sync:** a follower that gets `OffsetGone` ends with `SyncStreamFault`.
 
 **Breaking change:** `ReadError`, `ReadNextError`, `ReadFailure`, `FollowFailure` and `Sync.StreamFaultReason` include `OffsetGone`. Add a case to each exhaustive match over them.
