@@ -517,12 +517,73 @@ export const compactRaces = Effect.gen(function* () {
   );
 });
 
+/**
+ * A runner that is behind a `reset` takes several units to pass it. Other code can read the table
+ * between them, and must not see it without the rows that the `reset` cleared.
+ */
+export const tableStaysWhole = Effect.gen(function* () {
+  const workspaces = yield* Workspace;
+  const ROWS = 10;
+
+  for (const name of ["compact", "reset"] as const) {
+    const params = { id: `whole-${name}` };
+    const stream = workspaces.at(params);
+    const table = WorkspaceTable.at(params);
+    const address = Workspace.address(params);
+
+    const write = (entries: Array.NonEmptyReadonlyArray<Entry>) =>
+      stream.append(DurableState.changes(address, entries));
+
+    const issues = (count: number) =>
+      Array.makeBy(ROWS, (key) => DurableState.upsert("issue", { id: String(key), count }));
+
+    yield* stream.create();
+    yield* write(issues(1));
+    yield* Projection.run(table);
+
+    // The runner has not read these writes. With a read limit of 3, the `reset` of the
+    // application is the last message of a page.
+    if (name === "compact") {
+      const { offset } = yield* write(issues(2));
+      yield* stream.compact({ through: offset });
+    } else
+      yield* write([
+        DurableState.upsert("issue", { id: "0", count: 2 }),
+        DurableState.upsert("issue", { id: "1", count: 2 }),
+        DurableState.reset(),
+        ...issues(2),
+      ]);
+
+    const seen: Array<number> = [];
+    let caughtUp = false;
+
+    while (!caughtUp) {
+      caughtUp = (yield* Projection.run(table, { limit: 1 })).status === "caught-up";
+      seen.push((yield* table.list("issue")).rows.length);
+    }
+
+    if (seen.length < 2) throw new Error(`${name}: the runner was not behind by two units`);
+    check(
+      `${name}: rows after each unit`,
+      seen,
+      Array.map(seen, () => ROWS),
+    );
+    const { rows } = yield* table.list("issue");
+    check(
+      `${name}: the last rows`,
+      Array.map(rows, ({ value }) => value.count),
+      Array.makeBy(ROWS, () => 2),
+    );
+  }
+});
+
 /** Every promise in this file, with the counts of the random part. */
 export const compactScenario = (seeds: number) =>
   Effect.gen(function* () {
     const bytes = yield* copiesBytes;
     yield* snapshotAfterThrough;
     yield* compactRaces;
+    yield* tableStaysWhole;
 
     return { ...bytes, ...(yield* readersConverge(seeds)) };
   });

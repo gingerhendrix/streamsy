@@ -92,12 +92,14 @@ const apply = Effect.fn("StateTable.apply")(
   ) {
     let epoch = before.epoch;
     let open = before.snapshot_open;
+    let reset = false;
 
     for (const item of items) {
       yield* Change.$match(yield* message(item), {
         Control: ({ control }) => {
           if (control === "reset") {
             open = 0;
+            reset = true;
 
             return store.clearRows(id);
           }
@@ -135,7 +137,7 @@ const apply = Effect.fn("StateTable.apply")(
       });
     }
 
-    return { epoch, snapshot_open: open };
+    return { head: { epoch, snapshot_open: open }, reset };
   },
   (effect, _store, id) =>
     Effect.catchTag(
@@ -234,15 +236,14 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
       )
         return yield* unavailable();
 
-      state = {
-        ...(yield* apply(
-          store,
-          address.id,
-          state,
-          Array.map(page.messages, (item) => new TextDecoder().decode(item.data)),
-        )),
-        applied_offset: page.nextOffset,
-      };
+      const { head } = yield* apply(
+        store,
+        address.id,
+        state,
+        Array.map(page.messages, (item) => new TextDecoder().decode(item.data)),
+      );
+
+      state = { ...head, applied_offset: page.nextOffset };
     }
 
     return yield* store.saveHead(address.id, state);
@@ -267,14 +268,18 @@ const applySlice = <R>(
     ) {
       if (Option.isNone(stored)) yield* store.clearRows(address.id);
 
-      const next = yield* apply(
+      const { head, reset } = yield* apply(
         store,
         address.id,
         Option.getOrElse(stored, () => empty),
         slice.items,
       );
 
-      yield* store.saveHead(address.id, { ...next, applied_offset: slice.nextOffset });
+      yield* store.saveHead(address.id, { ...head, applied_offset: slice.nextOffset });
+
+      // A compact puts a `reset` before its snapshot. Other code can read the table between two
+      // units, so the unit that clears the rows also applies the rest of the stream.
+      if (reset && !slice.upToDate) yield* synchronize(address);
     } else yield* synchronize(address);
   }).pipe(
     Effect.catchTag("SqlError", sqlFault(address.id)),
