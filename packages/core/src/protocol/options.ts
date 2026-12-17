@@ -1,4 +1,6 @@
-import type { InputOffset, Offset } from "../schema/index.ts";
+import type { Stream } from "effect";
+import type { InputOffset, Offset, StoredMessage } from "../schema/index.ts";
+import type { HeadMessage } from "../storage/mutation.ts";
 
 export type { CreateOptions } from "../policy/options.ts";
 
@@ -36,6 +38,18 @@ export interface TrimOptions {
    * read cursor or an item offset that Streamsy returned.
    */
   readonly through: Offset;
+}
+
+/** Options of `Writer.replace`, which the custom compact of a typed handle uses. */
+export interface ReplaceOptions<E, E2, R> extends TrimOptions {
+  /**
+   * Gets the stored messages at or below `through`, oldest first, and returns the messages to
+   * store in their place. A `Copy` names one of the messages that it got. A `Write` holds the
+   * bytes of one stored message. It can run more than once, so it must have no side effects.
+   */
+  readonly replace: (
+    messages: Stream.Stream<StoredMessage, E>,
+  ) => Stream.Stream<HeadMessage, E2, R>;
 }
 
 /** Append options for a typed address. The address supplies the body and its content type. */

@@ -262,15 +262,13 @@ layer(MemoryStorage.layer(group, { readLimit: 2 }))((it) => {
   );
 });
 
-/** Only the handle of a State declaration has `compact`. */
+/** A State handle keeps the rows. A handle of facts has no rows, so it has `trim` as well. */
 class Facts extends Streamsy.json<Facts>()("Compact/Facts", "facts", { schema: Schema.String }) {}
 
 layer(MemoryStorage.layer(Streamsy.group(Facts)))((it) => {
-  it.effect("the handle of a JSON declaration has no compact", () =>
+  it.effect("a State compact refuses a stream of facts", () =>
     Effect.gen(function* () {
       const facts = (yield* Facts).singleton;
-      // @ts-expect-error -- a fact stream has no State rows to keep
-      expect(facts.compact).toBeUndefined();
       yield* facts.create();
       const { offset } = yield* facts.append(["a"]);
 
@@ -280,6 +278,16 @@ layer(MemoryStorage.layer(Streamsy.group(Facts)))((it) => {
       );
 
       expect(error._tag).toBe("InvalidTrimRequest");
+    }),
+  );
+});
+
+layer(MemoryStorage.layer(group))((it) => {
+  it.effect("the handle of a State declaration has no trim", () =>
+    Effect.gen(function* () {
+      const rows = (yield* Rows).at({ id: "a" });
+      // @ts-expect-error -- a trim could remove the last upsert of a live row
+      expect(rows.trim).toBeUndefined();
     }),
   );
 });

@@ -288,7 +288,8 @@ export const singletonServiceType: Equal<
 
 export const singletonHandleType: Equal<
   typeof eventsService.singleton,
-  Streamsy.StreamHandle<string, never, never, never, Streamsy.Address<string, Events>>
+  Streamsy.StreamHandle<string, never, never, never, Streamsy.Address<string, Events>> &
+    Streamsy.FactOperations<string>
 > = true;
 
 // The handle's `address` has the type of the class's `address`, so a State stream keeps its

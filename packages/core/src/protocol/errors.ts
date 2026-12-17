@@ -218,7 +218,7 @@ export class InvalidTrimRequest extends Schema.TaggedError<InvalidTrimRequest>()
   { id: StreamId, message: Schema.String },
 ) {}
 
-/** Why a compact was refused. HTTP has no route for it, so it is not a `ProtocolError`. */
+/** Why a trim or compact was refused. HTTP has no route for it, so it is not a `ProtocolError`. */
 export type TrimError =
   | StreamNotFound
   | StreamGone
