@@ -20,12 +20,23 @@ export interface State {
   deadlines: Array<{ at: number; streamId: StreamId }>;
 }
 
+/** `horizon` as a part of a record, absent when there is none. */
+const horizonOf = ({ horizon }: Pick<StreamRecord, "horizon">) =>
+  horizon === undefined ? {} : { horizon };
+
 export const copyRecord = (record: StreamRecord): StreamRecord => ({
   id: record.id,
   currentOffset: record.currentOffset,
   config: { ...record.config },
   lifecycle: { ...record.lifecycle },
+  ...horizonOf(record),
 });
+
+/** The record with another trim point, or with none. */
+export const withHorizon = (
+  { horizon: _horizon, ...record }: StreamRecord,
+  next: Pick<StreamRecord, "horizon">,
+): StreamRecord => ({ ...record, ...horizonOf(next) });
 
 export const copyMessage = (message: StoredMessage): StoredMessage => ({
   offset: message.offset,
@@ -59,6 +70,7 @@ export function patchRecord(record: StreamRecord, patch: RecordPatch): StreamRec
     currentOffset: patch.currentOffset ?? record.currentOffset,
     config,
     lifecycle,
+    ...horizonOf(record),
   };
 }
 

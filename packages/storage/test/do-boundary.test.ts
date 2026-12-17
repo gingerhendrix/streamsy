@@ -135,7 +135,7 @@ test("full Storage boundary schedules pass on the official DO driver in real loc
   });
 });
 
-test("Durable Object acquisition upgrades v2 marks and can reopen v3", async () => {
+test("Durable Object acquisition upgrades v2 marks and can reopen v4", async () => {
   const root = mkdtempSync(".streamsy-storage-upgrade-");
 
   const built = await Bun.build({
@@ -163,7 +163,7 @@ test("Durable Object acquisition upgrades v2 marks and can reopen v3", async () 
     const response = await miniflare.dispatchFetch("http://storage.test/upgrade");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      version: 3,
+      version: 4,
       row: {
         params: "a",
         seq: 7,

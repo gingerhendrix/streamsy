@@ -111,7 +111,7 @@ test("a second Bun process is observed only through bounded repair", async () =>
     const child = Bun.spawnSync([
       process.execPath,
       "-e",
-      "import { Database } from 'bun:sqlite'; const db=new Database(Bun.argv.at(-1),{readwrite:true}); db.run(\"INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL)\"); db.close(false);",
+      "import { Database } from 'bun:sqlite'; const db=new Database(Bun.argv.at(-1),{readwrite:true}); db.run(\"INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL,NULL)\"); db.close(false);",
       filename,
     ]);
 

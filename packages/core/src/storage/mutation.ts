@@ -44,9 +44,9 @@ export const Operation = Schema.Union([
   /**
    * Remove every message at or below `through` and store `head` in their place. Message `k` of
    * `n` goes to sub-offset `k` of the sequence before `through`, and the last one to `through`.
-   * Each gets the append time of the message that was at `through`. The stream record does not
-   * change. When an earlier head already covers `through`, or no message is at or below it, the
-   * operation applies with `removed: 0` and writes nothing.
+   * Each gets the append time of the message that was at `through`. Of the stream record, only
+   * `horizon` changes. When an earlier replace already covers `through`, or no message is at or
+   * below it, the operation applies with `removed: 0` and writes nothing.
    */
   Schema.TaggedStruct("ReplacePrefix", {
     streamId: StreamId,
@@ -59,7 +59,16 @@ export const Operation = Schema.Union([
      * It is checked only when there is something to remove.
      */
     expectedOldest: StreamsyOffset,
+    /**
+     * `horizon` of the stream record, read before the messages. Absent means that the record had
+     * none. A head of one message can replace the oldest message at the same offset, and then
+     * only the horizon shows it. Like `expectedOldest`, it is checked only when there is
+     * something to remove.
+     */
+    expectedHorizon: Schema.optionalKey(StreamsyOffset),
     head: Schema.Array(HeadMessage),
+    /** The new `horizon` of the stream record. Absent clears it. */
+    horizon: Schema.optionalKey(StreamsyOffset),
   }),
 ]);
 
@@ -91,9 +100,12 @@ export class MutationRejected extends Schema.TaggedError<MutationRejected>()("Mu
     "expiry-mismatch",
     /** `ReplacePrefix`: no message is at `through`. */
     "unknown-offset",
-    /** `ReplacePrefix` on a fork or a fork source, or a fork of a stream that starts with a head. */
+    /** `ReplacePrefix` on a fork or a fork source, or a fork of a trimmed or compacted stream. */
     "forked",
-    /** `ReplacePrefix`: another `createdAt` or oldest message, or a message to copy is missing. */
+    /**
+     * `ReplacePrefix`: another `createdAt`, oldest message or horizon, or a message to copy is
+     * missing.
+     */
     "changed",
   ]),
   record: Schema.Option(StreamRecord),

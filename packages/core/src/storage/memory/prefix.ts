@@ -2,7 +2,7 @@ import { Array, Predicate } from "effect";
 import { headOffset, isPrefixReplaced } from "../../offset/index.ts";
 import type { StoredMessage, StreamsyOffset } from "../../schema/index.ts";
 import { HeadMessages, type MutationRejected, type Operation } from "../mutation.ts";
-import type { Entry } from "./state.ts";
+import { withHorizon, type Entry } from "./state.ts";
 
 type ReplacePrefix = Extract<Operation, { _tag: "ReplacePrefix" }>;
 
@@ -27,11 +27,13 @@ export const rejectReplace = (
 
   if (forked || lifecycle.forkedFrom !== undefined) return "forked";
 
+  const { horizon } = entry.record;
   const oldest = oldestOffset(entry);
 
-  if (oldest === undefined || isPrefixReplaced(oldest, operation.through)) return undefined;
+  if (isPrefixReplaced({ oldest, horizon }, operation.through)) return undefined;
 
-  if (oldest !== operation.expectedOldest) return "changed";
+  if (oldest !== operation.expectedOldest || horizon !== operation.expectedHorizon)
+    return "changed";
   const offsets = new Set(Array.map(entry.messages, ({ offset }) => offset));
 
   if (!offsets.has(operation.through)) return "unknown-offset";
@@ -45,8 +47,11 @@ export const rejectReplace = (
 };
 
 /** Apply an operation that `rejectReplace` accepted. Returns the number of removed messages. */
-export const replacePrefix = (entry: Entry, { head, through }: ReplacePrefix): number => {
-  if (isPrefixReplaced(oldestOffset(entry), through)) return 0;
+export const replacePrefix = (entry: Entry, operation: ReplacePrefix): number => {
+  const { head, through } = operation;
+
+  if (isPrefixReplaced({ oldest: oldestOffset(entry), horizon: entry.record.horizon }, through))
+    return 0;
   const stored = new Map(Array.map(entry.messages, (message) => [message.offset, message]));
 
   const at = (offset: StreamsyOffset): StoredMessage => {
@@ -73,6 +78,7 @@ export const replacePrefix = (entry: Entry, { head, through }: ReplacePrefix): n
   const kept = Array.filter(entry.messages, ({ offset }) => offset > through);
   const removed = entry.messages.length - kept.length;
   entry.messages = [...replacement, ...kept];
+  entry.record = withHorizon(entry.record, operation);
 
   return removed;
 };

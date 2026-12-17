@@ -22,7 +22,7 @@ import { createNotifier } from "./notifier.ts";
 import { makeBoundary } from "./boundary.ts";
 import { changes } from "./changes.ts";
 import { oldestOffset, rejectReplace, replacePrefix } from "./prefix.ts";
-import { startsWithHead } from "../../offset/index.ts";
+import { hasReplacedPrefix } from "../../offset/index.ts";
 
 interface CommitResult {
   outcome: MutationApplied;
@@ -63,9 +63,9 @@ function reject(
         source.record.currentOffset < operation.forkSource.liveAtOffset
       )
         return rejected("fork-source-gone");
-      const oldest = oldestOffset(source);
 
-      if (oldest !== undefined && startsWithHead(oldest)) return rejected("forked");
+      if (hasReplacedPrefix({ oldest: oldestOffset(source), horizon: source.record.horizon }))
+        return rejected("forked");
     }
 
     return undefined;

@@ -6,9 +6,9 @@ import {
   fitKey,
   buildStorageOwner,
   OwnerBackend,
+  hasReplacedPrefix,
   headOffset,
   isPrefixReplaced,
-  startsWithHead,
   type OwnerRecordsApi,
   ZERO_OFFSET,
 } from "@streamsy/core/internal";
@@ -96,6 +96,7 @@ const RecordRow = Schema.Struct({
   fork_sub_offset: Schema.NullOr(Schema.Finite),
   soft_deleted: Schema.Literals([0, 1]),
   expires_at_ms: Schema.NullOr(Schema.Finite),
+  horizon: Schema.NullOr(StreamsyOffset),
 });
 
 const ProducerRow = Schema.Struct({ epoch: Schema.Finite, last_seq: Schema.Finite });
@@ -176,6 +177,12 @@ interface MutableLifecycle {
   expiresAtMs?: number;
 }
 
+/** The record with another trim point, or with none. */
+const withHorizon = (
+  { horizon: _horizon, ...record }: StreamRecord,
+  horizon: StreamsyOffset | undefined,
+): StreamRecord => (horizon === undefined ? record : { ...record, horizon });
+
 const toRecord = (row: RecordRow): StreamRecord => {
   const config: MutableConfig = {
     contentType: row.content_type,
@@ -203,7 +210,10 @@ const toRecord = (row: RecordRow): StreamRecord => {
 
   if (row.expires_at_ms !== null) lifecycle.expiresAtMs = row.expires_at_ms;
 
-  return { id: row.stream_id, config, lifecycle, currentOffset: row.current_offset };
+  return withHorizon(
+    { id: row.stream_id, config, lifecycle, currentOffset: row.current_offset },
+    row.horizon ?? undefined,
+  );
 };
 
 const patchRecord = (record: StreamRecord, patch: RecordPatch): StreamRecord => {
@@ -220,20 +230,27 @@ const patchRecord = (record: StreamRecord, patch: RecordPatch): StreamRecord => 
     if (field === "lastSeq") delete lifecycle.lastSeq;
   }
 
-  return {
-    id: record.id,
-    config,
-    lifecycle,
-    currentOffset: patch.currentOffset ?? record.currentOffset,
-  };
+  return withHorizon(
+    {
+      id: record.id,
+      config,
+      lifecycle,
+      currentOffset: patch.currentOffset ?? record.currentOffset,
+    },
+    record.horizon,
+  );
 };
 
-const copyRecord = (record: StreamRecord): StreamRecord => ({
-  id: record.id,
-  currentOffset: record.currentOffset,
-  config: { ...record.config },
-  lifecycle: { ...record.lifecycle },
-});
+const copyRecord = (record: StreamRecord): StreamRecord =>
+  withHorizon(
+    {
+      id: record.id,
+      currentOffset: record.currentOffset,
+      config: { ...record.config },
+      lifecycle: { ...record.lifecycle },
+    },
+    record.horizon,
+  );
 
 const sqlFault = (operation: string, error: SqlError.SqlError): StorageFault =>
   new StorageFault({
@@ -367,7 +384,7 @@ const lockIds = (mutation: Mutation): ReadonlyArray<StreamId> =>
 const recordColumns = (sql: SqlClient.SqlClient) =>
   sql.literal(
     "stream_id,content_type,ttl_seconds,expires_at,created_at,current_offset,last_seq," +
-      "closed,closed_at,forked_from,fork_offset,fork_sub_offset,soft_deleted,expires_at_ms",
+      "closed,closed_at,forked_from,fork_offset,fork_sub_offset,soft_deleted,expires_at_ms,horizon",
   );
 
 const readRecord = (sql: SqlClient.SqlClient, id: StreamId, lock?: RowLock) =>
@@ -400,6 +417,7 @@ const recordValues = (record: StreamRecord) => ({
   fork_sub_offset: record.lifecycle.forkSubOffset ?? null,
   soft_deleted: record.lifecycle.softDeleted ? 1 : 0,
   expires_at_ms: record.lifecycle.expiresAtMs ?? null,
+  horizon: record.horizon ?? null,
 });
 
 const insertRecord = (sql: SqlClient.SqlClient, record: StreamRecord) =>
@@ -560,9 +578,10 @@ const preflightReplace = (
 
     const oldest = yield* oldestOffset(sql, "mutate.preflight-prefix", id);
 
-    if (oldest === undefined || isPrefixReplaced(oldest, through)) return Option.none();
+    if (isPrefixReplaced({ oldest, horizon: record.horizon }, through)) return Option.none();
 
-    if (oldest !== operation.expectedOldest) return yield* Effect.fail("changed" as const);
+    if (oldest !== operation.expectedOldest || record.horizon !== operation.expectedHorizon)
+      return yield* Effect.fail("changed" as const);
 
     const [last] = yield* attempt(
       "mutate.preflight-prefix",
@@ -750,7 +769,7 @@ const preflight = (
             operation.forkSource.id,
           );
 
-          if (oldest !== undefined && startsWithHead(oldest))
+          if (hasReplacedPrefix({ oldest, horizon: source.value.horizon }))
             return yield* new MutationRejected({ index, reason: "forked", record: Option.none() });
         }
 
@@ -918,10 +937,17 @@ const applyMutation = (
       if (Predicate.isTagged(operation, "ReplacePrefix")) {
         const facts = prefixes.get(id);
 
-        if (facts !== undefined) yield* replacePrefix(sql, operation, facts);
-        results.push(
-          OperationResults.PrefixReplaced({ record: current, removed: facts?.removed ?? 0 }),
-        );
+        if (facts === undefined) {
+          results.push(OperationResults.PrefixReplaced({ record: current, removed: 0 }));
+          continue;
+        }
+
+        yield* replacePrefix(sql, operation, facts);
+        const next = withHorizon(current, operation.horizon);
+
+        if (next.horizon !== current.horizon) yield* updateRecord(sql, next);
+        records.set(id, next);
+        results.push(OperationResults.PrefixReplaced({ record: next, removed: facts.removed }));
         continue;
       }
 

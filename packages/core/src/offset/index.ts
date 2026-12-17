@@ -50,14 +50,39 @@ export const before = (offset: StreamsyOffset): StreamsyOffset =>
  * messages, such as a stored snapshot. An append always gives sub-offset 0, and such a head
  * starts at sub-offset 1.
  */
-export const startsWithHead = (oldest: StreamsyOffset): boolean => parseSub(oldest) > 0n;
+const startsWithHead = (oldest: StreamsyOffset): boolean => parseSub(oldest) > 0n;
+
+/**
+ * The lowest cursor that can still be read after a trim at `through` that stored `count`
+ * messages: the first message of a head of two or more, so that a reader part way through the
+ * head is above it, and else `through`.
+ */
+export const trimPoint = (through: StreamsyOffset, count: number): StreamsyOffset =>
+  count >= 2 ? headOffset(through, 1) : through;
+
+/** The `through` of the trim that left the trim point `horizon`. */
+export const trimmedThrough = (horizon: StreamsyOffset): StreamsyOffset =>
+  startsWithHead(horizon) ? next(horizon) : horizon;
+
+/** What a stream shows of the trims and compacts before now. */
+interface Prefix {
+  /** The oldest message of the stream itself. */
+  readonly oldest: StreamsyOffset | undefined;
+  /** The trim point of the stream record. */
+  readonly horizon: StreamsyOffset | undefined;
+}
 
 /**
  * Whether replacing the messages at or below `through` has nothing to remove: there is no
- * message there, or the head of an earlier replace already covers `through`.
+ * message there, or an earlier replace already covers `through`. A head of one message looks
+ * like an ordinary message, so only `horizon` shows it.
  */
-export const isPrefixReplaced = (
-  oldest: StreamsyOffset | undefined,
-  through: StreamsyOffset,
-): boolean =>
-  oldest === undefined || through < oldest || (startsWithHead(oldest) && through <= next(oldest));
+export const isPrefixReplaced = ({ oldest, horizon }: Prefix, through: StreamsyOffset): boolean =>
+  oldest === undefined ||
+  through < oldest ||
+  (startsWithHead(oldest) && through <= next(oldest)) ||
+  (horizon !== undefined && through <= trimmedThrough(horizon));
+
+/** Whether an earlier trim or compact removed messages of this stream. Such a stream cannot fork. */
+export const hasReplacedPrefix = ({ oldest, horizon }: Prefix): boolean =>
+  horizon !== undefined || (oldest !== undefined && startsWithHead(oldest));

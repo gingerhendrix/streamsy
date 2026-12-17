@@ -146,7 +146,7 @@ export class StorageObject {
       runExternalRepair(
         Effect.sync(() => {
           this.#ctx.storage.sql.exec(
-            "INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL)",
+            "INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL,NULL)",
           );
         }),
         repairProbe,

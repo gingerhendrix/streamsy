@@ -69,6 +69,11 @@ export const StreamRecord = Schema.Struct({
   config: StreamConfig,
   lifecycle: StreamLifecycle,
   currentOffset: StreamsyOffset,
+  /**
+   * The trim point: the lowest cursor that can still be read after a trim or a custom compact.
+   * Absent when every cursor can be read. Only `ReplacePrefix` sets and clears it.
+   */
+  horizon: Schema.optionalKey(StreamsyOffset),
 });
 
 export const StoredMessage = Schema.Struct({
