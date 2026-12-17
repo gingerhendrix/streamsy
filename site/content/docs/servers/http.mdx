@@ -331,6 +331,7 @@ const Cors = HttpRouter.cors({
   ],
   exposedHeaders: [
     "stream-next-offset",
+    "stream-earliest-offset",
     "stream-cursor",
     "stream-up-to-date",
     "stream-closed",
@@ -346,7 +347,7 @@ const Cors = HttpRouter.cors({
 export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` are enough, with the first five `exposedHeaders`. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
+`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` are enough, with the first six `exposedHeaders`. Without `stream-earliest-offset`, a browser client on another origin reports a [trimmed stream](/docs/streams/trim#before-the-first-trim-in-production) as deleted. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
 
 ## HttpApiBuilder
 
