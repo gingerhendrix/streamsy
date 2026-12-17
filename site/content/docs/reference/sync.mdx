@@ -473,7 +473,7 @@ Each class is a `Schema.TaggedError` with a `message` and an `isRetryable` gette
 | `MutationOutcomeUnknown` | `send` failed with an error that is not a refusal, after `attempts` attempts. `cause` is the last error. The server may have applied the write | `false`                                                                                |
 | `MutationUnconfirmed`    | The server accepted the write, and its confirmation did not reach `streams` within `confirmTimeout`, or a stream in `streams` closed first     | `false`                                                                                |
 
-`SyncStreamFault.reason` has the type `Sync.StreamFaultReason`, and `Sync.StreamFaultReason` is also its schema. It is one of `StreamNotFound`, `StreamGone`, `InvalidReadRequest`, `NotSupported`, `DecodeFault`, `StorageFault` and `TransportFault`: the members of core's `Streams.FollowFailure` and `Streams.HeadFailure`.
+`SyncStreamFault.reason` has the type `Sync.StreamFaultReason`, and `Sync.StreamFaultReason` is also its schema. It is one of `StreamNotFound`, `StreamGone`, `InvalidReadRequest`, `OffsetGone`, `NotSupported`, `DecodeFault`, `StorageFault` and `TransportFault`: the members of core's `Streams.FollowFailure` and `Streams.HeadFailure`.
 
 Wiring mistakes are defects, because only a code change fixes them: a State missing from `Sync.layer`, and a confirmation token that a written replica can never confirm because its State declares no `Frontier.collection`.
 

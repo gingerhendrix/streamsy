@@ -52,7 +52,7 @@ same<CreateOptions, Core.CreateOptions>(true);
 | `expiresAt`     | A fixed expiry time                                                                                              |
 | `closed`        | `true` to create the stream already closed                                                                       |
 | `forkedFrom`    | The id of the source stream of a fork. `fork` sets it from `source`                                              |
-| `forkOffset`    | The fork copies every source message up to and including this offset                                             |
+| `forkOffset`    | The fork copies every source message up to and including this offset. `"-1"` copies none                         |
 | `forkSubOffset` | The fork also copies the start of the next source message. For a JSON stream it counts messages, otherwise bytes |
 | `initialData`   | The first messages, written in the same operation as the create                                                  |
 

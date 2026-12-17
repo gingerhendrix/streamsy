@@ -213,13 +213,15 @@ import type * as Core from "@streamsy/core";
 import type {
   DecodeFault,
   InvalidReadRequest,
+  OffsetGone,
   StreamGone,
   StreamNotFound,
   StreamsFault,
 } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadFailure = StreamNotFound | StreamGone | InvalidReadRequest | StreamsFault | DecodeFault;
+type ReadFailure =
+  StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone | StreamsFault | DecodeFault;
 // ---cut-after---
 same<ReadFailure, Core.ReadFailure>(true);
 ```

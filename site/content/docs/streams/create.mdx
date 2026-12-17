@@ -73,7 +73,6 @@ export * from "./notes-streams.ts";
 // @filename: index.ts
 // ---cut---
 import { Effect } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
 import { Drafts } from "./streams.ts";
 
 const branch = Effect.gen(function* () {
@@ -81,16 +80,16 @@ const branch = Effect.gen(function* () {
   const copy = yield* drafts.at({ draftId: "copy" }).fork({ draftId: "main" });
   const empty = yield* drafts
     .at({ draftId: "empty" })
-    .fork({ draftId: "main" }, { forkOffset: ZERO_OFFSET });
+    .fork({ draftId: "main" }, { forkOffset: "-1" });
   return [copy.offset, empty.offset];
 });
 ```
 
-`drafts.at(child).fork(source, options?)` accepts the source stream's parameters and inherits the class's content type. By default the child includes every message up to the source's current tail. Passing `forkOffset` stops at and includes that message, and passing `ZERO_OFFSET` starts the child empty.
+`drafts.at(child).fork(source, options?)` accepts the source stream's parameters and inherits the class's content type. By default the child includes every message up to the source's current tail. Passing `forkOffset` stops at and includes that message, and passing `"-1"` starts the child empty.
 
 | Option          | Effect                                                                                                                            |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `forkOffset`    | Last source offset included in the child (defaults to the source's current tail)                                                  |
+| `forkOffset`    | Last source offset included in the child, or `"-1"` for none (defaults to the source's current tail)                              |
 | `forkSubOffset` | Partial prefix of the next source message: counts messages for JSON streams, bytes otherwise (requires `forkOffset` when above 0) |
 | `ttlSeconds`    | Same as `create` (when both `ttlSeconds` and `expiresAt` are omitted, the child inherits the source's expiry configuration)       |
 | `expiresAt`     | Same as `create`                                                                                                                  |
@@ -128,7 +127,7 @@ Forks cannot cross storage Layers. On Cloudflare, the source and child must live
 | `StreamBusy`          | Remote Layer only: the server answered 503 (retry later)                    |
 | `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID |
 
-Never reuse a stream ID after removal or expiry. A new stream created under the same ID restarts at `ZERO_OFFSET`, causing readers with saved offsets to skip new messages and projections to stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
+Never reuse a stream ID after removal or expiry. A new stream created under the same ID restarts at the first offset, causing readers with saved offsets to skip new messages and projections to stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
 
 To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/http#the-protocol-routes). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/http/protocol#create-fork-and-remove).
 

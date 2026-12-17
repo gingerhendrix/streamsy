@@ -435,7 +435,7 @@ A `PUT` reads these request headers. A non-empty request body is stored as `init
 | `Stream-Expires-At`      | `expiresAt`, parseable by `DateTime.make`                                                            |
 | `Stream-Closed`          | `true` creates the stream closed                                                                     |
 | `Stream-Forked-From`     | Fork source, as a path under the prefix or as a stream ID                                            |
-| `Stream-Fork-Offset`     | `forkOffset`. Requires `Stream-Forked-From`                                                          |
+| `Stream-Fork-Offset`     | `forkOffset`: an offset, or `-1` for an empty child. Requires `Stream-Forked-From`                   |
 | `Stream-Fork-Sub-Offset` | `forkSubOffset`. Requires `Stream-Forked-From` (and `Stream-Fork-Offset` when above 0)               |
 
 A successful `PUT` answers with `content-type` and `stream-next-offset`, plus `stream-closed: true` when the stream is closed.
@@ -503,15 +503,17 @@ The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs
 
 #### Status codes
 
-| Status | When                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------- |
-| 200    | A read, a long poll with messages, an SSE response, or a `HEAD`                             |
-| 204    | A long poll that ended with no messages                                                     |
-| 304    | A catch-up read whose `If-None-Match` matches the `etag`                                    |
-| 400    | `offset` or `cursor` is invalid, or a live mode omits `offset`                              |
-| 404    | No stream in the group matches the ID, or the stream is missing                             |
-| 410    | The stream was removed while forks still reference it                                       |
-| 426    | `live=websocket` on a host that does not take the socket upgrade, with `Upgrade: websocket` |
+| Status | When                                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 200    | A read, a long poll with messages, an SSE response, or a `HEAD`                                                                            |
+| 204    | A long poll that ended with no messages                                                                                                    |
+| 304    | A catch-up read whose `If-None-Match` matches the `etag`                                                                                   |
+| 400    | `offset` or `cursor` is invalid, or a live mode omits `offset`                                                                             |
+| 404    | No stream in the group matches the ID, or the stream is missing                                                                            |
+| 410    | The stream was removed while forks still reference it, or, with `stream-earliest-offset`, it no longer has all the messages after `offset` |
+| 426    | `live=websocket` on a host that does not take the socket upgrade, with `Upgrade: websocket`                                                |
+
+A `410` with the Streamsy header `stream-earliest-offset` is [`OffsetGone`](/docs/reference/core/errors#offsetgone), and has `cache-control: no-store`. The stream still exists, the header holds the lowest offset that a read can continue from, and a read from `-1` starts again. A `410` without the header is `StreamGone`. `RemoteStreams` makes the same split for catch-up reads, long polls, and SSE requests. It fails with a `TransportFault` whose `reason` is `response` when the header is not a valid offset.
 
 A `HEAD` answers with `content-type`, `stream-next-offset`, and `cache-control: no-store`, adding `stream-closed`, `stream-ttl`, and `stream-expires-at` when applicable.
 

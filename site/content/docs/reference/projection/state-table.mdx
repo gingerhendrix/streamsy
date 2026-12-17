@@ -212,7 +212,7 @@ Each read takes `offset` first and then the rows, so the rows reflect at least `
 | Cause                                                                                   | `phase`   | `reason`                           |
 | --------------------------------------------------------------------------------------- | --------- | ---------------------------------- |
 | The stream does not exist                                                               | `read`    | `InputNotFound`                    |
-| The stream is gone, or a read does not advance                                          | `read`    | `HistoryUnavailable`               |
+| The stream or the offset is gone, or a read does not advance                            | `read`    | `HistoryUnavailable`               |
 | The stream rejects the read request                                                     | `read`    | `InvalidSource`                    |
 | A storage or transport fault of the stream                                              | `read`    | `StorageFault` or `TransportFault` |
 | A stored message is not a State message, or an upsert exceeds Postgres/MySQL key limits | `handler` | `InvalidRecord`                    |

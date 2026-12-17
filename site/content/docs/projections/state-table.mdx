@@ -180,7 +180,7 @@ const current = Effect.gen(function* () {
 
 `sync` fails only with `ProjectionFault`, with one of these reasons:
 
-- `InputNotFound` when the stream does not exist, and `HistoryUnavailable` when the stream is deleted or a read does not advance.
+- `InputNotFound` when the stream does not exist, and `HistoryUnavailable` when the stream is deleted, a read fails with `OffsetGone`, or a read does not advance.
 - `InvalidSource` when the stream rejects a read request, and `InvalidRecord` when a stored message is not a State message, holds a row that the table cannot store, or the table head has an invalid offset.
 - `UnsupportedComposition` when `sync` runs outside the storage owner's transaction.
 - `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures.

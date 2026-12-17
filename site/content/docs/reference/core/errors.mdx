@@ -332,6 +332,26 @@ same<InvalidReadRequest, Fields<Core.InvalidReadRequest>>(true);
 
 A read fails with `InvalidReadRequest` when the request is not valid, for example when the offset has the wrong format. `message` says why.
 
+### `OffsetGone`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { Offset, StreamId } from "@streamsy/core";
+import { same, type Fields } from "./reference-check.ts";
+// ---cut-end---
+interface OffsetGone {
+  readonly _tag: "OffsetGone";
+  readonly id: StreamId;
+  readonly offset: Offset;
+  readonly earliest: Offset;
+}
+// ---cut-after---
+same<OffsetGone, Fields<Core.OffsetGone>>(true);
+```
+
+A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
+
 ### `CreateConflictReason`
 
 ```ts
@@ -378,10 +398,10 @@ same<HeadError, Core.HeadError>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { InvalidReadRequest, StreamGone, StreamNotFound } from "@streamsy/core";
+import type { InvalidReadRequest, OffsetGone, StreamGone, StreamNotFound } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadError = StreamNotFound | StreamGone | InvalidReadRequest;
+type ReadError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone;
 // ---cut-after---
 same<ReadError, Core.ReadError>(true);
 ```
@@ -393,10 +413,16 @@ same<ReadError, Core.ReadError>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { InvalidReadRequest, NotSupported, StreamGone, StreamNotFound } from "@streamsy/core";
+import type {
+  InvalidReadRequest,
+  NotSupported,
+  OffsetGone,
+  StreamGone,
+  StreamNotFound,
+} from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadNextError = StreamNotFound | StreamGone | InvalidReadRequest | NotSupported;
+type ReadNextError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone | NotSupported;
 // ---cut-after---
 same<ReadNextError, Core.ReadNextError>(true);
 ```
