@@ -17,11 +17,7 @@ export const ProducerPrecondition = Schema.Struct({
 
 /** One message of the head that a `ReplacePrefix` stores. */
 export const HeadMessage = Schema.Union([
-  /**
-   * Copy the stored message at this offset, which is at or below `through`, byte for byte. It
-   * cannot name the last message of a stored head: storage answers `changed`, because the plan
-   * may mean the message that was there before that head.
-   */
+  /** Copy the stored message at this offset, which is at or below `through`, byte for byte. */
   Schema.TaggedStruct("Copy", { offset: StreamsyOffset }),
   Schema.TaggedStruct("Write", { data: Schema.Uint8Array }),
 ]);
@@ -57,6 +53,12 @@ export const Operation = Schema.Union([
     through: StreamsyOffset,
     /** `createdAt` of the stream that the head was planned from. */
     expectedCreatedAt: Schema.Finite,
+    /**
+     * The oldest message of the stream itself, read before the head was planned. Every replace
+     * that removes a message moves it, so it shows that the planned messages are still there.
+     * It is checked only when there is something to remove.
+     */
+    expectedOldest: StreamsyOffset,
     head: Schema.Array(HeadMessage),
   }),
 ]);
@@ -91,7 +93,7 @@ export class MutationRejected extends Schema.TaggedError<MutationRejected>()("Mu
     "unknown-offset",
     /** `ReplacePrefix` on a fork or a fork source, or a fork of a stream that starts with a head. */
     "forked",
-    /** `ReplacePrefix`: not the stream that was planned, or a message to copy was replaced. */
+    /** `ReplacePrefix`: another `createdAt` or oldest message, or a message to copy is missing. */
     "changed",
   ]),
   record: Schema.Option(StreamRecord),

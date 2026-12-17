@@ -7,7 +7,6 @@ import {
   buildStorageOwner,
   OwnerBackend,
   headOffset,
-  isHeadEnd,
   isPrefixReplaced,
   startsWithHead,
   type OwnerRecordsApi,
@@ -563,6 +562,8 @@ const preflightReplace = (
 
     if (oldest === undefined || isPrefixReplaced(oldest, through)) return Option.none();
 
+    if (oldest !== operation.expectedOldest) return yield* Effect.fail("changed" as const);
+
     const [last] = yield* attempt(
       "mutate.preflight-prefix",
       sql<{ readonly timestamp: number }>`SELECT timestamp FROM streamsy_messages
@@ -574,9 +575,6 @@ const preflightReplace = (
     const copies = Array.flatMap(operation.head, (message) =>
       HeadMessages.$is("Copy")(message) ? [message.offset] : [],
     );
-
-    if (Array.some(copies, (offset) => isHeadEnd(oldest, offset)))
-      return yield* Effect.fail("changed" as const);
 
     // MySQL cannot lock the JSON table, so this names the one to lock.
     const shareMessages = sql.onDialectOrElse({

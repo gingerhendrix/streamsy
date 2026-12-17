@@ -145,7 +145,8 @@ export const compact = Effect.fnUntraced(function* (
     if (through > record.currentOffset) return yield* unknown();
 
     // Read the message at `through` before the oldest one. If another compact removes it
-    // between the two reads, the oldest one then shows that nothing is left to do.
+    // between the two reads, the oldest one then shows that nothing is left to do. Read the
+    // oldest one before the plan: storage checks it, so it finds each compact since this read.
     const target = yield* storage.messages(id, {
       after: before(through),
       until: through,
@@ -154,7 +155,7 @@ export const compact = Effect.fnUntraced(function* (
 
     const [oldest] = yield* storage.messages(id, { limit: 1 });
 
-    if (isPrefixReplaced(oldest?.offset, through)) return { removed: 0 };
+    if (oldest === undefined || isPrefixReplaced(oldest.offset, through)) return { removed: 0 };
 
     if (target.length === 0) return yield* unknown();
     const plan: Plan = yield* makePlan(storage, id, through);
@@ -171,6 +172,7 @@ export const compact = Effect.fnUntraced(function* (
             streamId: id,
             through,
             expectedCreatedAt: record.config.createdAt,
+            expectedOldest: oldest.offset,
             head: snapshotOf(plan),
           }),
         ],

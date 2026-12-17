@@ -173,8 +173,15 @@ const write = (text: string) => HeadMessages.Write({ data: encode(text) });
 const replace = (
   through: StreamsyOffset,
   head: ReadonlyArray<HeadMessage>,
-  expectedCreatedAt = 0,
-): Operation => ({ _tag: "ReplacePrefix", streamId: id, through, expectedCreatedAt, head });
+  { oldest = at(1), createdAt = 0 } = {},
+): Operation => ({
+  _tag: "ReplacePrefix",
+  streamId: id,
+  through,
+  expectedCreatedAt: createdAt,
+  expectedOldest: oldest,
+  head,
+});
 
 /** Append one message for each text, from offset 1. Message `n` has append time `n * 10`. */
 const fill = (texts: ReadonlyArray<string>) =>
@@ -1534,18 +1541,20 @@ export const StorageContract = {
             "e",
             "f",
           ]);
-          yield* mutate(replace(at(3), [copy(at(2))]));
+          yield* mutate(replace(at(3), [copy(at(2))], { oldest: at(2) }));
           expect((yield* stored())[0]).toEqual([at(3), 30, "b"]);
-          yield* mutate(replace(at(5), [copy(at(3)), copy(at(5))]));
+          yield* mutate(replace(at(5), [copy(at(3)), copy(at(5))], { oldest: at(3) }));
           expect(yield* stored()).toEqual([
             [headOffset(at(5), 1), 50, "b"],
             [at(5), 50, "e"],
             [at(6), 60, "f"],
           ]);
-          // A later replace can copy from the head of an earlier one.
-          yield* mutate(replace(at(6), [copy(at(6)), copy(headOffset(at(5), 1))]));
+          // A later replace can copy any message of an earlier head, its end included.
+          const oldest = headOffset(at(5), 1);
+          yield* mutate(replace(at(6), [copy(at(5)), copy(at(6)), copy(oldest)], { oldest }));
           expect(yield* stored()).toEqual([
-            [headOffset(at(6), 1), 60, "f"],
+            [headOffset(at(6), 1), 60, "e"],
+            [headOffset(at(6), 2), 60, "f"],
             [at(6), 60, "b"],
           ]);
           expect((yield* current).currentOffset).toBe(at(6));
@@ -1582,7 +1591,16 @@ export const StorageContract = {
           const before = yield* stored();
           rejected(yield* Effect.flip(mutate(replace(at(4), []))), "unknown-offset");
           rejected(yield* Effect.flip(mutate(replace(headOffset(at(3), 1), []))), "unknown-offset");
-          rejected(yield* Effect.flip(mutate(replace(at(2), [], 1))), "changed");
+          rejected(yield* Effect.flip(mutate(replace(at(2), [], { createdAt: 1 }))), "changed");
+
+          // The oldest message is checked before `through`.
+          for (const oldest of [ZERO_OFFSET, at(2), headOffset(at(1), 1)])
+            for (const through of [at(2), at(4)])
+              rejected(
+                yield* Effect.flip(mutate(replace(through, [write("x")], { oldest }))),
+                "changed",
+              );
+
           rejected(
             yield* Effect.flip(
               mutate(replace(at(3), [copy(at(1)), copy(headOffset(at(2), 1)), write("end")])),
@@ -1592,7 +1610,7 @@ export const StorageContract = {
           expect(yield* stored()).toEqual(before);
 
           // The end of a head took the offset of message 1. A plan from before that head would
-          // copy the wrong message, although it finds one.
+          // copy the wrong message, although it finds one. Its oldest message gives it away.
           yield* mutate(replace(at(1), [write("x"), write("end")]));
           const replaced = yield* stored();
           rejected(
@@ -1600,6 +1618,12 @@ export const StorageContract = {
             "changed",
           );
           expect(yield* stored()).toEqual(replaced);
+
+          // The same copies are right in a plan that saw the head.
+          yield* mutate(
+            replace(at(3), [copy(at(1)), copy(at(2))], { oldest: headOffset(at(1), 1) }),
+          );
+          expect(Array.map(yield* stored(), ([, , text]) => text)).toEqual(["end", "b"]);
         }),
       );
       test(
@@ -1615,6 +1639,7 @@ export const StorageContract = {
                 streamId: child,
                 through: at(1),
                 expectedCreatedAt: 0,
+                expectedOldest: at(1),
                 head: [],
               }),
             ),

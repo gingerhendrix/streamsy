@@ -1,5 +1,5 @@
 import { Array, Predicate } from "effect";
-import { headOffset, isHeadEnd, isPrefixReplaced } from "../../offset/index.ts";
+import { headOffset, isPrefixReplaced } from "../../offset/index.ts";
 import type { StoredMessage, StreamsyOffset } from "../../schema/index.ts";
 import { HeadMessages, type MutationRejected, type Operation } from "../mutation.ts";
 import type { Entry } from "./state.ts";
@@ -30,15 +30,15 @@ export const rejectReplace = (
   const oldest = oldestOffset(entry);
 
   if (oldest === undefined || isPrefixReplaced(oldest, operation.through)) return undefined;
+
+  if (oldest !== operation.expectedOldest) return "changed";
   const offsets = new Set(Array.map(entry.messages, ({ offset }) => offset));
 
   if (!offsets.has(operation.through)) return "unknown-offset";
 
   return Array.every(
     operation.head,
-    (message) =>
-      !Predicate.isTagged(message, "Copy") ||
-      (offsets.has(message.offset) && !isHeadEnd(oldest, message.offset)),
+    (message) => !Predicate.isTagged(message, "Copy") || offsets.has(message.offset),
   )
     ? undefined
     : "changed";

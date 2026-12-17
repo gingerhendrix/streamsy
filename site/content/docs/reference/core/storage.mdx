@@ -270,6 +270,7 @@ type Operation =
       readonly streamId: StreamId;
       readonly through: StreamsyOffset;
       readonly expectedCreatedAt: number;
+      readonly expectedOldest: StreamsyOffset;
       readonly head: ReadonlyArray<
         | { readonly _tag: "Copy"; readonly offset: StreamsyOffset }
         | { readonly _tag: "Write"; readonly data: Uint8Array }
@@ -407,7 +408,7 @@ same<MutationRejected, Fields<Core.MutationRejected>>(true);
 | `expiry-mismatch`  | An expiry `Delete` found another deadline                                                                             |
 | `unknown-offset`   | A `ReplacePrefix` found no message at `through`                                                                       |
 | `forked`           | A `ReplacePrefix` named a fork or a fork source, or a `Create` named a fork source that starts with a stored snapshot |
-| `changed`          | A `ReplacePrefix` found another `createdAt`, or a message to copy was replaced                                        |
+| `changed`          | A `ReplacePrefix` found another `createdAt` or another oldest message, or a message to copy is missing                |
 
 A protocol append that meets `MutationRejected` reads the record again and plans its write again. It fails with `StreamBusy` after 64 attempts. A `create` that meets `exists` answers from the stored record. A `compact` that meets `changed` makes a new plan, and fails with `StreamBusy` after 5 attempts.
 

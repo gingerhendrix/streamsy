@@ -53,14 +53,6 @@ export const before = (offset: StreamsyOffset): StreamsyOffset =>
 export const startsWithHead = (oldest: StreamsyOffset): boolean => parseSub(oldest) > 0n;
 
 /**
- * Whether `offset` is the last message of the head at `oldest`. That message took the offset of
- * an appended one, so a plan made before the head can name this offset and mean another message.
- * A State plan never copies the end of a head, because it is a `snapshot-end`.
- */
-export const isHeadEnd = (oldest: StreamsyOffset, offset: StreamsyOffset): boolean =>
-  startsWithHead(oldest) && offset === next(oldest);
-
-/**
  * Whether replacing the messages at or below `through` has nothing to remove: there is no
  * message there, or the head of an earlier replace already covers `through`.
  */
