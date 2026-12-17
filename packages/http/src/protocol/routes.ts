@@ -1,13 +1,15 @@
 import { Array, Effect, type Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
-import type { Streamsy } from "@streamsy/core";
+import { StreamId, type Streamsy } from "@streamsy/core";
 import { checkStreams, type Identifiers } from "@streamsy/core/internal";
 import { app, type HttpOptions } from "./program.ts";
 import { requestUrl } from "./route.ts";
 import { streamPath } from "./stream-path-service.ts";
 import { discardRequestBody } from "./request-body-discard.ts";
 import { securityHeaders } from "./security-headers.ts";
+import { fromWeb } from "./responses.ts";
+import { readSnapshot, type SnapshotServices, type SnapshotSource } from "./snapshot.ts";
 
 type RouteLayer<R> = Layer.Layer<
   never,
@@ -28,18 +30,29 @@ const allowedMethods: Readonly<Record<Access["access"], string>> = {
   full: "GET, HEAD, PUT, POST, DELETE, OPTIONS",
 };
 
-export interface RoutesOptions extends Omit<HttpOptions, "pathPrefix"> {
+/** `Sources` is the tuple of snapshot sources, whose services the mount requires. */
+export interface RoutesOptions<
+  Sources extends ReadonlyArray<SnapshotSource<any>> = readonly [],
+> extends Omit<HttpOptions, "pathPrefix"> {
   readonly prefix?: `/${string}`;
   /** The access of each stream on this mount. */
   readonly access: Access["access"] | ((stream: Streamsy.Any) => Access["access"]);
+  /** Sources for `snapshot=materialized` reads. The mount requires their services. */
+  readonly snapshots?: Sources;
 }
 
 /** One prefix controls both route registration and protocol path stripping. */
-export function routes<const Keys extends ReadonlyArray<Streamsy.Any>>(
+export function routes<
+  const Keys extends ReadonlyArray<Streamsy.Any>,
+  const Sources extends ReadonlyArray<SnapshotSource<any>> = readonly [],
+>(
   group: Streamsy.Group<Keys>,
-  options: RoutesOptions,
-): RouteLayer<Identifiers<Keys>>;
-export function routes(group: Streamsy.Group, options: RoutesOptions) {
+  options: RoutesOptions<Sources>,
+): RouteLayer<Identifiers<Keys> | SnapshotServices<Sources>>;
+export function routes(
+  group: Streamsy.Group,
+  options: RoutesOptions<ReadonlyArray<SnapshotSource>>,
+) {
   const entries: ReadonlyArray<Access> = Array.map(group.streams, (stream) => ({
     stream,
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The typed mount policy is a literal or callback.
@@ -84,6 +97,20 @@ export function routes(group: Streamsy.Group, options: RoutesOptions) {
     }
 
     const service = yield* entry.stream;
+
+    if (request.method === "GET" && url !== undefined && id !== undefined) {
+      const snapshot = yield* readSnapshot(
+        options.snapshots ?? [],
+        service.wire,
+        StreamId.make(id),
+        url,
+        new Headers(request.headers),
+        options.cacheVisibility ?? "private",
+      );
+
+      if (Option.isSome(snapshot))
+        return HttpServerResponse.setHeaders(fromWeb(snapshot.value), securityHeaders);
+    }
 
     const response = yield* program.pipe(
       Effect.provideService(StreamsReader, service.wire),

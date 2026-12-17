@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import type { SqlError } from "effect/sql";
+import type { Http } from "@streamsy/http";
 import { type InputOffset, Streamsy, type StorageOwner } from "@streamsy/core";
 import {
   Projection,
@@ -24,6 +25,12 @@ const get = table.get("issue", "a");
 const many = table.getMany("issue", ["a"]);
 
 const list = table.list("issue");
+
+const snapshot = table.snapshot();
+
+// `Http.routes` takes the table's source, and requires its services.
+export const source: Http.SnapshotSource<StorageOwner | Workspace> =
+  StateTable.snapshots(declaration);
 
 const run = Projection.run(table);
 
@@ -55,6 +62,18 @@ export const countOf = (issues: StateTable.Bound<typeof Workspace.collections, W
 type Assert<A extends true> = A;
 
 export type Checks = [
+  Assert<
+    Same<
+      Effect.Success<typeof snapshot>["rows"][number],
+      {
+        readonly type: "issue";
+        readonly key: string;
+        readonly value: { readonly id: string; readonly count: number };
+      }
+    >
+  >,
+  Assert<Same<Effect.Error<typeof snapshot>, ProjectionFault | Schema.SchemaError>>,
+  Assert<Same<Effect.Services<typeof snapshot>, StorageOwner | Workspace>>,
   Assert<
     Same<
       Effect.Success<typeof get>,

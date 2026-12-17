@@ -1,7 +1,7 @@
 import { RawCollections, rejectAccepted, validateFrontier } from "./frontier.ts";
 import type { FrontierStream } from "./frontier-projection.ts";
 import type { FrontierServices, OneWithin } from "./declaration.ts";
-import { Array, Effect, Option, Predicate, Schema } from "effect";
+import { Array, Effect, Option, Predicate, Record, Schema } from "effect";
 import type { SqlError } from "effect/sql";
 import {
   DurableState,
@@ -9,11 +9,14 @@ import {
   type Frontier,
   type InputOffset,
   Offset,
+  StorageFault,
   StorageOwner,
   StreamAddress,
+  type StreamId,
   type StreamNotFound,
   type StreamsFault,
   type Streamsy,
+  isStreamsFault,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import type { Slice, Slices } from "./batch.ts";
@@ -38,7 +41,7 @@ import {
   type ProjectionFaultReason,
 } from "./fault.ts";
 import { inOwnerTransaction, storageFault } from "./storage-fault.ts";
-import { START, storedOffset } from "./stored-offset.ts";
+import { START, knownOffset, storedOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, ownerStore } from "./state-table-owner.ts";
@@ -278,6 +281,37 @@ const applySlice = <R>(
     Effect.withSpan("StateTable.applySlice"),
   );
 
+/**
+ * Sync the table to the tail, then read every row of `collections` and the offset, in one
+ * transaction. The rows keep their stored JSON. `open` says that the stream is inside a snapshot.
+ */
+const storedSnapshot = <C extends DurableState.Collections, R>(address: Raw<R>, collections: C) =>
+  Effect.gen(function* () {
+    yield* synchronize(address);
+    const store = yield* currentStore;
+    const head = Option.getOrElse(yield* store.head(address.id, false), () => empty);
+
+    const offset = yield* knownOffset(head.applied_offset, {
+      phase: "read",
+      what: `The applied offset of ${address.id}`,
+    });
+
+    const rows = yield* Effect.forEach(declaredNames(collections), (type) =>
+      Effect.map(store.list(address.id, type, {}), (found) =>
+        Array.map(found, (row) => ({ type, key: row.row_key, json: row.value })),
+      ),
+    );
+
+    return { offset, open: head.snapshot_open !== 0, rows: Array.flatten(rows) };
+  }).pipe(Effect.catchTag("SqlError", sqlFault(address.id)), (body) =>
+    Effect.flatMap(StorageOwner, (owner) => inOwnerTransaction(owner)(body)),
+  );
+
+/** The names of the declared collections. */
+const declaredNames = <C extends DurableState.Collections>(
+  collections: C,
+): ReadonlyArray<keyof C & string> => Record.keys(collections);
+
 /** Keyset pages are not snapshots. Follow changes from the first page's offset. */
 export interface ListOptions {
   readonly after?: string | undefined;
@@ -286,6 +320,28 @@ export interface ListOptions {
 
 /** Bound reads keep `SqlError` in their errors. Only SQL backends fail with it. */
 type ReadError = SqlError.SqlError;
+
+/** One row of a `Snapshot`, narrowed by its `type`, the collection name. */
+export type SnapshotRow<C extends DurableState.Collections> = {
+  readonly [K in keyof C & string]: {
+    readonly type: K;
+    readonly key: string;
+    readonly value: C[K]["schema"]["Type"];
+  };
+}[keyof C & string];
+
+/** Every row of a State stream at one offset. */
+export interface Snapshot<C extends DurableState.Collections> {
+  /** The tail that the rows reflect. Follow the State stream from here. */
+  readonly offset: Offset;
+  /** The rows, by collection and then in key order. */
+  readonly rows: ReadonlyArray<SnapshotRow<C>>;
+  /**
+   * True when the stream has a `snapshot-start` with no `snapshot-end` yet. The rows can then
+   * hold some that its `snapshot-end` removes, which a reader that follows from `offset` misses.
+   */
+  readonly open: boolean;
+}
 
 /** A State stream bound to its params: a bound projection, plus the row reads and `sync`. */
 export interface Bound<C extends DurableState.Collections, R> {
@@ -341,6 +397,13 @@ export interface Bound<C extends DurableState.Collections, R> {
   /** Apply the stream from the head of the table to its tail, in the caller's transaction. */
   // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
+  /** Call `sync`, then read every row and the offset, in one transaction. */
+  // oxlint-disable-next-line effecttsgo/lazy-effect -- Every member of a bound table is a call, so each call gets its own span.
+  readonly snapshot: () => Effect.Effect<
+    Snapshot<C>,
+    ProjectionFault | Schema.SchemaError,
+    StorageOwner | R | DurableState.CollectionsDecodingServices<C>
+  >;
 }
 
 /**
@@ -377,11 +440,10 @@ type State<Codecs extends StreamRoute.ParamCodecs, C extends DurableState.Collec
     readonly paramCodecs: Codecs;
   } & Bindable<StreamRoute.Params<Codecs>, StateBound<C, R>>;
 
-const reads = <C extends DurableState.Collections>(
-  id: string,
-  collections: C,
-): Pick<Bound<C, never>, "get" | "getMany" | "list" | "offset"> => {
-  const readValue = <K extends keyof C & string>(
+/** Decode the stored JSON of one row of `collection`. */
+const valueReader =
+  <C extends DurableState.Collections>(collections: C) =>
+  <K extends keyof C & string>(
     collection: K,
     json: string,
   ): Effect.Effect<
@@ -402,6 +464,12 @@ const reads = <C extends DurableState.Collections>(
       C[K]["schema"]["EncodingServices"]
     >(entry.schema, json);
   };
+
+const reads = <C extends DurableState.Collections>(
+  id: string,
+  collections: C,
+): Pick<Bound<C, never>, "get" | "getMany" | "list" | "offset"> => {
+  const readValue = valueReader(collections);
 
   return {
     offset: Effect.fn("StateTable.offset")(function* () {
@@ -469,6 +537,20 @@ const reads = <C extends DurableState.Collections>(
   };
 };
 
+const readSnapshot = <C extends DurableState.Collections, R>(address: Raw<R>, collections: C) => {
+  const readValue = valueReader(collections);
+
+  return Effect.fn("StateTable.snapshot")(function* () {
+    const { offset, open, rows } = yield* storedSnapshot(address, collections);
+
+    const decoded = yield* Effect.forEach(rows, ({ type, key, json }) =>
+      Effect.map(readValue(type, json), (value): SnapshotRow<C> => ({ type, key, value })),
+    );
+
+    return { offset, open, rows: decoded };
+  });
+};
+
 /** The collections of a bound table, for `unit`. */
 const TableCollections = Symbol.for("@streamsy/projection/internal/StateTableCollections");
 
@@ -532,6 +614,7 @@ export function define<
         process: (batch) => applySlice(raw, batch.state),
         ...reads(address.id, state.collections),
         sync: () => synchronize(raw),
+        snapshot: readSnapshot(raw, state.collections),
       };
 
       // Hidden, so that the bound table's shape and equality stay as they were.
@@ -551,6 +634,86 @@ export function define<
 
   return Object.assign(declaration, { inputs: { state }, parse: state.parse });
 }
+
+// Structural host contract: projection never imports the http package, whose
+// `Http.SnapshotSource` this matches.
+/** The current rows of the State streams of one table, for the `snapshots` of `Http.routes`. */
+export interface Snapshots<R> {
+  readonly snapshot: (id: StreamId) => Effect.Effect<
+    Option.Option<{
+      readonly offset: Offset;
+      readonly rows: ReadonlyArray<{
+        readonly type: string;
+        readonly key: string;
+        readonly value: unknown;
+      }>;
+    }>,
+    StreamsFault,
+    R
+  >;
+}
+
+/**
+ * A source of `snapshot=materialized` reads for `Http.routes`. It answers for the State streams
+ * of `table`, and gives `None` for another stream, a missing one, or one inside an open snapshot.
+ * The rows keep their stored JSON, so no collection schema runs.
+ */
+export const snapshots = <
+  Codecs extends StreamRoute.ParamCodecs,
+  C extends DurableState.Collections,
+  R,
+>(
+  table: Declaration<Codecs, C, R>,
+): Snapshots<StorageOwner | R> => {
+  const { state } = table.inputs;
+
+  return {
+    snapshot: Effect.fn("StateTable.snapshots")(
+      function* (id: StreamId) {
+        const params = table.parse(id);
+
+        if (Option.isNone(params)) return Option.none();
+
+        const address = bindDeclaration<StreamRoute.Params<Codecs>, Bound<C, R>>(
+          table,
+          params.value,
+        ).inputs.state;
+
+        // A lenient param codec can decode another spelling of the id. That is another stream.
+        if (address.id !== id) return Option.none();
+        const { offset, open, rows } = yield* storedSnapshot(address, state.collections);
+
+        // SQL text cannot hold a lone surrogate, so the key of such a row is not its message's key.
+        if (open || Array.some(rows, ({ key }) => key.includes("\uFFFD"))) return Option.none();
+
+        return Option.some({
+          offset,
+          rows: Array.map(rows, ({ type, key, json }) => {
+            const value: unknown = JSON.parse(json);
+
+            return { type, key, value };
+          }),
+        });
+      },
+      (effect, id) =>
+        Effect.catchTag(effect, "ProjectionFault", (fault) =>
+          // The stream is missing, so the ordinary read has the answer.
+          isInputLoss(fault)
+            ? Effect.succeedNone
+            : Effect.fail(
+                isStreamsFault(fault.reason)
+                  ? fault.reason
+                  : new StorageFault({
+                      operation: `StateTable.snapshots ${id}`,
+                      message: fault.message,
+                      isRetryable: fault.isRetryable,
+                      cause: fault,
+                    }),
+              ),
+        ),
+    ),
+  };
+};
 
 const clearIndex = (id: string) =>
   Effect.gen(function* () {

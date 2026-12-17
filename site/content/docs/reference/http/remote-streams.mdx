@@ -130,6 +130,7 @@ interface Options {
   readonly headers?: Readonly<Record<string, string>>;
   readonly live?: "long-poll" | "sse" | "websocket";
   readonly capabilities?: Capabilities;
+  readonly snapshot?: "materialized";
 }
 
 interface Capabilities {
@@ -143,13 +144,14 @@ same<Capabilities, RemoteStreams.Capabilities>(true);
 
 `Options` holds the options of `layer` and `layerProtocol`. `RemoteStreams.Capabilities` is the type of its `capabilities` field.
 
-| Option                        | Meaning                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams`                                                              |
-| `headers`                     | The headers to send with each request, for example `authorization`. In websocket mode they are also sent on the socket handshake |
-| `live`                        | Live transport for `readNext`: `"long-poll"` (the default), `"sse"` or `"websocket"`                                             |
-| `capabilities.expectedOffset` | `false` when the host ignores `Stream-Expected-Offset`                                                                           |
-| `capabilities.producer`       | `false` when the host ignores the producer headers                                                                               |
+| Option                        | Meaning                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`                     | The protocol prefix of the host, for example `https://host/streams`                                                                                                                 |
+| `headers`                     | The headers to send with each request, for example `authorization`. In websocket mode they are also sent on the socket handshake                                                    |
+| `live`                        | Live transport for `readNext`: `"long-poll"` (the default), `"sse"` or `"websocket"`                                                                                                |
+| `capabilities.expectedOffset` | `false` when the host ignores `Stream-Expected-Offset`                                                                                                                              |
+| `capabilities.producer`       | `false` when the host ignores the producer headers                                                                                                                                  |
+| `snapshot`                    | `"materialized"` adds `snapshot=materialized` to every `read` and `readNext` from `-1`. A host without the feature ignores it. See [Start from a snapshot](/docs/servers/snapshots) |
 
 The capabilities state what the host supports. The Layer does not discover them, and it does not infer them from a successful append. Both flags default to `true`. Only an explicit `false` turns a flag off.
 

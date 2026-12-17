@@ -31,23 +31,29 @@ import { Http } from "@streamsy/http";
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-declare function routes<const Keys extends ReadonlyArray<Streamsy.Any>>(
+declare function routes<
+  const Keys extends ReadonlyArray<Streamsy.Any>,
+  const Sources extends ReadonlyArray<Http.SnapshotSource<any>> = readonly [],
+>(
   group: Streamsy.Group<Keys>,
-  options: Http.RoutesOptions,
+  options: Http.RoutesOptions<Sources>,
 ): Layer.Layer<
   never,
   never,
   | HttpRouter.HttpRouter
   | HttpRouter.Request.From<
       "Requires",
-      Exclude<Streamsy.Services<Streamsy.Group<Keys>>, HttpRouter.Provided>
+      Exclude<
+        Streamsy.Services<Streamsy.Group<Keys>> | Http.SnapshotServices<Sources>,
+        HttpRouter.Provided
+      >
     >
 >;
 // ---cut-after---
 same<typeof routes, typeof Http.routes>(true);
 ```
 
-`routes` returns an `HttpRouter` route Layer that serves the protocol for each stream class in `group`, under `options.prefix`. The Layer needs the service of each class in the group, so provide a storage Layer for the group.
+`routes` returns an `HttpRouter` route Layer that serves the protocol for each stream class in `group`, under `options.prefix`. The Layer needs the service of each class in the group, so provide a storage Layer for the group. It also needs the services of each source in `options.snapshots`, which `Http.SnapshotServices` gives as a union.
 
 - `routes` answers 404 to a request for an id that no class owns.
 - `routes` answers 405, with an `allow` header, to a method that the access of the class does not allow.
@@ -65,20 +71,24 @@ import * as HttpAdapter from "@streamsy/http/adapter";
 import { Streamsy } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-interface RoutesOptions extends Omit<HttpAdapter.HttpOptions, "pathPrefix"> {
+interface RoutesOptions<
+  Sources extends ReadonlyArray<Http.SnapshotSource<any>> = readonly [],
+> extends Omit<HttpAdapter.HttpOptions, "pathPrefix"> {
   readonly prefix?: `/${string}`;
   readonly access: Http.Access["access"] | ((stream: Streamsy.Any) => Http.Access["access"]);
+  readonly snapshots?: Sources;
 }
 // ---cut-after---
 same<RoutesOptions, Http.RoutesOptions>(true);
 ```
 
-`RoutesOptions` holds the options of `routes`: the [`HttpOptions`](#httpadapterhttpoptions) except `pathPrefix`, and these two.
+`RoutesOptions` holds the options of `routes`: the [`HttpOptions`](#httpadapterhttpoptions) except `pathPrefix`, and these three. `Sources` is the tuple of snapshot sources, so that the mount requires their services.
 
-| Option   | Meaning                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------- |
-| `prefix` | The path under which the stream ids are served. The default is `/`                          |
-| `access` | One access level for every class, or a function that returns the access level of each class |
+| Option      | Meaning                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `prefix`    | The path under which the stream ids are served. The default is `/`                                        |
+| `access`    | One access level for every class, or a function that returns the access level of each class               |
+| `snapshots` | [Sources](#httpsnapshotsource) for [snapshot reads](#snapshot-reads), asked in order. The default is none |
 
 ### `Http.Access`
 
@@ -106,6 +116,40 @@ same<Access<typeof Streamsy.Wildcard>, Http.Access<typeof Streamsy.Wildcard>>(tr
 | `full`   | GET, HEAD, PUT, POST, DELETE, OPTIONS |
 
 For a class with `read` or `append` access, the response to OPTIONS lists only the allowed methods in `access-control-allow-methods`.
+
+### `Http.SnapshotSource`
+
+```ts
+// ---cut-start---
+import type { Effect, Option } from "effect";
+import { Http } from "@streamsy/http";
+import type { Offset, StreamId, StreamsFault } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface StateSnapshot {
+  readonly offset: Offset;
+  readonly rows: ReadonlyArray<{
+    readonly type: string;
+    readonly key: string;
+    readonly value: unknown;
+  }>;
+}
+
+interface SnapshotSource<R = never> {
+  readonly snapshot: (id: StreamId) => Effect.Effect<Option.Option<StateSnapshot>, StreamsFault, R>;
+}
+// ---cut-after---
+same<StateSnapshot, Http.StateSnapshot>(true);
+same<SnapshotSource<string>, Http.SnapshotSource<string>>(true);
+```
+
+A `SnapshotSource` gives the current rows of State streams. [`StateTable.snapshots`](/docs/reference/projection/state-table#statetablesnapshots) makes one from a table.
+
+- `snapshot` returns `None` when the source does not serve `id`, or when the stream has an open snapshot.
+- `offset` is the tail that the rows reflect. A reader follows the stream from it.
+- `value` is the row in its JSON form, as the collection schema encodes it.
+
+The server asks a source only about a stream that the mount serves and that exists. When `snapshot` fails, the server logs a warning and asks the next source.
 
 ## Programs
 
@@ -148,7 +192,7 @@ import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
 // ---cut-end---
 declare function routes(
-  options?: Omit<Http.RoutesOptions, "access">,
+  options?: Omit<Http.RoutesOptions, "access" | "snapshots">,
 ): Layer.Layer<
   never,
   never,
@@ -162,7 +206,7 @@ same<typeof routes, typeof HttpAdapter.routes>(true);
 
 `routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
 
-`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`, and when `sseDeadlineMs` is not a positive finite number.
+`options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access` and `snapshots`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`, and when `sseDeadlineMs` is not a positive finite number.
 
 ### `HttpAdapter.HttpOptions`
 
@@ -480,6 +524,22 @@ A JSON stream answers with one JSON array of its messages, and the remote Layer 
 #### Catch-up reads
 
 A `GET` without `live` answers 200 with one page, even when the page is empty. The response includes an `etag`, and a matching `If-None-Match` header answers 304. `cache-control` is `private, max-age=60, stale-while-revalidate=300`, switching `private` to `public` when `cacheVisibility` is `"public"`. A read from the start, with `offset=-1` or no `offset`, has `no-cache` in place of the two times, because a [trim](/docs/streams/trim) or a compact changes its answer. A cache can keep it, but asks the server with the `etag` first. With `offset=now`, the response has an empty body (`[]` for JSON), `stream-up-to-date: true`, and `cache-control: no-store`.
+
+#### Snapshot reads
+
+A `GET` with `snapshot=materialized` is a Streamsy extension. It asks for the current rows of a State stream in place of its history. The server sends them when `offset` is `-1` or absent, the read is a catch-up read or a long poll, and a source in [`snapshots`](#httproutesoptions) has a snapshot. Every other request with the parameter gets the ordinary read, as it does from a server that does not know the parameter.
+
+The body is a JSON array of a `snapshot-start` control, one upsert for each row, and a `snapshot-end` control.
+
+| Header               | Value                                                                   |
+| -------------------- | ----------------------------------------------------------------------- |
+| `stream-next-offset` | The offset that the rows reflect. Read on from it without the parameter |
+| `stream-up-to-date`  | `true`                                                                  |
+| `stream-cursor`      | On a long poll only                                                     |
+| `cache-control`      | `private, no-cache`, or `public, no-cache`                              |
+| `etag`               | Names the path and the offset. A matching `If-None-Match` answers 304   |
+
+The response never has `stream-closed`. The next read reports that a stream is closed. [`RemoteStreams`](/docs/reference/http/remote-streams#remotestreamsoptions) sends the parameter with `snapshot: "materialized"`. See [Start from a snapshot](/docs/servers/snapshots).
 
 #### Long poll
 

@@ -182,6 +182,11 @@ interface Bound<C extends DurableState.Collections, R> {
   >;
   readonly offset: () => Effect.Effect<InputOffset, SqlError.SqlError, StorageOwner>;
   readonly sync: () => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
+  readonly snapshot: () => Effect.Effect<
+    StateTable.Snapshot<C>,
+    ProjectionFault | Schema.SchemaError,
+    StorageOwner | R | DurableState.CollectionsDecodingServices<C>
+  >;
   // The members that make it a bound projection.
   readonly inputs: { readonly state: Streamsy.Address<string, R> };
   readonly accepted?: Streamsy.Address<Frontier.Event, R>;
@@ -204,10 +209,11 @@ same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 | `list(collection, options?)` | The rows in key order, after `options.after`, at most `options.limit`. `next` is the last key of a full page, else `undefined` |
 | `offset()`                   | The stream `InputOffset` that the rows reflect. `"-1"` when the table has no head                                              |
 | `sync()`                     | Applies the stream from the head to the tail in the caller's transaction                                                       |
+| `snapshot()`                 | Syncs, then reads every row and the offset, in one transaction that it opens. Returns a [`Snapshot`](#statetablesnapshot)      |
 
 Each read takes `offset` first and then the rows, so the rows reflect at least `offset`. Each read decodes the stored values with the collection schema and fails with a `SchemaError` when a value does not decode. `list` dies with a `RangeError` when `limit` is not a positive safe integer.
 
-`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need the host's `StorageOwner`, which decides the [row storage](#row-storage), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the owner's `SqlClient`, and on memory, on the calling fiber), or it fails with phase `handler` and reason `UnsupportedComposition`. Table runs, `rebuild`, and `clear` open the owner's transaction themselves. Reads keep `SqlError` in their error type on both kinds of owner. Only a SQL owner fails with it. `sync` fails only with a `ProjectionFault`:
+`sync` deletes the rows of the stream when the head is past the tail. The reads and `sync` need the host's `StorageOwner`, which decides the [row storage](#row-storage), and `sync` also needs the service of the State stream. `sync` requires an open transaction on the storage owner (on SQL, on the owner's `SqlClient`, and on memory, on the calling fiber), or it fails with phase `handler` and reason `UnsupportedComposition`. Table runs, `snapshot`, `rebuild`, and `clear` open the owner's transaction themselves. Reads keep `SqlError` in their error type on both kinds of owner. Only a SQL owner fails with it. `sync` fails only with a `ProjectionFault`:
 
 | Cause                                                                                   | `phase`   | `reason`                           |
 | --------------------------------------------------------------------------------------- | --------- | ---------------------------------- |
@@ -397,6 +403,64 @@ same<UnitRows<C1>, StateTable.UnitRows<C1>>(true);
 `upsert` reads the key from the key field of the row. It encodes the row with the collection schema and compares the canonical JSON that the table would store. The rows stay as the table holds them: the unit's own changes reach the table in the next unit's `sync`.
 
 The failures are `ProjectionFault`s with phase `handler`. A read that fails with `SqlError` fails with reason `StorageFault`. Only a SQL owner fails this way. A stored row that does not decode fails with `InvalidRecord`. A row that does not encode fails with `EncodeFault`. Unlike `FoldByKey.process`, `StateTable.unit`'s `upsert` does not pre-check Postgres or MySQL key limits before appending, so callers on those dialects must keep collection names and keys within [dialect limits](/docs/projections/state-table-operations#supported-hosts).
+
+### `StateTable.Snapshot`
+
+```ts
+// ---cut-start---
+import type { DurableState, Offset } from "@streamsy/core";
+import type { StateTable } from "@streamsy/projection";
+import { Workspace } from "./notes-streams.ts";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type SnapshotRow<C extends DurableState.Collections> = {
+  readonly [K in keyof C & string]: {
+    readonly type: K;
+    readonly key: string;
+    readonly value: C[K]["schema"]["Type"];
+  };
+}[keyof C & string];
+
+interface Snapshot<C extends DurableState.Collections> {
+  readonly offset: Offset;
+  readonly rows: ReadonlyArray<SnapshotRow<C>>;
+  readonly open: boolean;
+}
+// ---cut-after---
+type C0 = typeof Workspace.collections;
+same<SnapshotRow<C0>, StateTable.SnapshotRow<C0>>(true);
+same<Snapshot<C0>, StateTable.Snapshot<C0>>(true);
+```
+
+`Snapshot` is the result of `table.snapshot()`.
+
+| Field    | Meaning                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| `offset` | The tail that the rows reflect. Follow the State stream from it                                         |
+| `rows`   | Every row, by collection and then in key order                                                          |
+| `open`   | `true` when the stream has a `snapshot-start` with no `snapshot-end`. Some rows may then be about to go |
+
+### `StateTable.snapshots`
+
+```ts
+// ---cut-start---
+import type { DurableState, StorageOwner } from "@streamsy/core";
+import type { StreamRoute } from "@streamsy/core/protocol";
+import { StateTable } from "@streamsy/projection";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare function snapshots<
+  Codecs extends StreamRoute.ParamCodecs,
+  C extends DurableState.Collections,
+  R,
+>(table: StateTable.Declaration<Codecs, C, R>): StateTable.Snapshots<StorageOwner | R>;
+// ---cut-after---
+same<typeof snapshots, typeof StateTable.snapshots>(true);
+```
+
+`snapshots` takes a table declaration and returns an [`Http.SnapshotSource`](/docs/reference/http/protocol#httpsnapshotsource) for `Http.routes`. It runs the same transaction as `table.snapshot()`, but keeps the stored JSON of each row, so no collection schema runs. It returns `None` for a stream of another class, a missing stream, a stream with an open snapshot, and a stream with a row whose key contains U+FFFD, because SQL text replaces a lone surrogate with that character. A `ProjectionFault` becomes its own `StorageFault` or `TransportFault` reason, or else a `StorageFault` with the fault as `cause`.
+
+See [Start from a snapshot](/docs/servers/snapshots).
 
 ## Row storage
 

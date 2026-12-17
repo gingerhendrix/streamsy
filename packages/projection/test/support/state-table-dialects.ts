@@ -385,6 +385,57 @@ export const registerStateTableDialects = () => {
       );
 
       test(
+        "a snapshot syncs, and gives every row and the tail in one transaction",
+        () =>
+          onTarget(
+            target,
+            Effect.gen(function* () {
+              const id = "snapshot";
+              const table = BoardTable.at({ id });
+              const source = StateTable.snapshots(BoardTable);
+              const stream = Board.address({ id }).id;
+              expect(Option.isNone(yield* source.snapshot(stream))).toBe(true);
+
+              yield* create(id);
+
+              const written = yield* append(id, [
+                ...Array.map(SHUFFLED, (key, i) => upsert(key, i)),
+                upsert("gone", 0),
+                DurableState.remove("issue", "gone"),
+              ]);
+
+              // No runner has run, so the snapshot itself applies the stream.
+              const own = yield* table.snapshot();
+              expect(own).toMatchObject({ offset: written.offset, open: false });
+              expect(Array.map(own.rows, (row) => row.key)).toEqual(ORDERED);
+              expect(yield* table.offset()).toBe(written.offset);
+
+              const found = Option.getOrThrow(yield* source.snapshot(stream));
+              expect(found).toEqual({ offset: own.offset, rows: own.rows });
+
+              // Several readers at once, each with its own transaction.
+              const more = yield* append(id, [upsert("ab", 100)]);
+
+              const together = yield* Effect.all(
+                Array.makeBy(4, () => source.snapshot(stream)),
+                { concurrency: "unbounded" },
+              );
+
+              for (const one of together) expect(Option.getOrThrow(one).offset).toBe(more.offset);
+
+              yield* append(id, [DurableState.snapshotStart(), upsert("a", 5)]);
+              expect((yield* table.snapshot()).open).toBe(true);
+              expect(Option.isNone(yield* source.snapshot(stream))).toBe(true);
+              yield* append(id, [DurableState.snapshotEnd()]);
+              expect(Option.getOrThrow(yield* source.snapshot(stream)).rows).toEqual([
+                { type: "issue", key: "a", value: { id: "a", count: 5 } },
+              ]);
+            }),
+          ),
+        TIMEOUT_MS,
+      );
+
+      test(
         "clear and rebuild restore the same rows and leave the checkpoint alone",
         () =>
           onTarget(

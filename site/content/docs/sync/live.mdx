@@ -132,7 +132,7 @@ Each run of `open` starts its own scoped reader, so multiple readers can open th
 
 ## Replay and snapshot costs
 
-- **Full replay on open:** Each new reader replays its inputs from the start without persisting checkpoints or operator state across reloads. Put related views into one `View.live` declaration so they share a single follower and input integral.
+- **Full replay on open:** Each new reader replays its inputs from the start without persisting checkpoints or operator state across reloads. A server with a `StateTable` can [send the current rows in place of the history](/docs/servers/snapshots). Put related views into one `View.live` declaration so they share a single follower and input integral.
 - **Parameter changes:** Changing binding parameters opens a new reader and replays its inputs. When switching filters or selections frequently in the UI, keep grouped rows in one `View.live` and select the active group client-side.
 - **Row ordering:** Each view's array is ordered by encoded row key (length-prefixed, so `"b"` sorts before `"aa"`) rather than a `top` view's sort order. `View.live` does not expose raw row keys, deltas, or caller-defined sorts—select a stable ID field in your view if the UI needs one.
 - **Incremental maintenance:** Each view keeps its rows in key order as edits arrive (without re-sorting on read) and freezes changed view arrays once per commit while reusing unchanged arrays by reference.

@@ -1,0 +1,110 @@
+---
+title: Start from a snapshot
+description: Answer a remote read from the start of a State stream with its current rows in one response, from a StateTable.
+---
+
+A new reader of a [Durable State stream](/docs/streams/durable-state) reads the whole history, also when most of its rows were written many times. With a snapshot source, `Http.routes` answers that first read with the current rows in one response, and the reader then follows the stream from there. Storage does not change, and every message stays in the stream.
+
+This needs a [`StateTable`](/docs/projections/state-table) of the stream on the server, and one option on the client.
+
+## On the server
+
+Pass `StateTable.snapshots(Table)` in the `snapshots` of `Http.routes`:
+
+```ts
+// @filename: streams.ts
+export * from "./notes-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Streamsy } from "@streamsy/core";
+import { Http } from "@streamsy/http";
+import { StateTable } from "@streamsy/projection";
+import { Workspace } from "./streams.ts";
+
+const WorkspaceTable = StateTable.define(Workspace);
+
+const App = Http.routes(Streamsy.group(Workspace), {
+  prefix: "/streams",
+  access: "read",
+  snapshots: [StateTable.snapshots(WorkspaceTable)],
+});
+```
+
+The route Layer then also needs the `StorageOwner` of the table. Run [`StateTable.migrate`](/docs/projections/state-table#create-the-tables) at startup. You do not have to run the table with a projection runner, because each snapshot [syncs](/docs/projections/state-table#sync) the table first. Attach a runner anyway when the stream is long, so that the first request does not apply the whole history.
+
+Each snapshot holds the owner's transaction while it syncs the table and lists every row, and the server builds the body in memory. List only the tables that you want to serve, and leave out one that is too large for the host, such as a large table in a Durable Object.
+
+## On the client
+
+Set `snapshot: "materialized"` on `RemoteStreams.layer`:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { RemoteStreams } from "@streamsy/http";
+import { shop } from "./streams.ts";
+
+const remote = RemoteStreams.layer(shop, {
+  baseUrl: "https://streams.example.com/streams",
+  snapshot: "materialized",
+}).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+The layer adds `snapshot=materialized` to each read from the start. [`@streamsy/sync`](/docs/sync/engine), [`View.live`](/docs/sync/live) and `Streams.follow` need no other change, because the response is a normal State snapshot: `snapshot-start`, one upsert for each row, and `snapshot-end`. Another Durable Streams client can add the query parameter itself.
+
+Use the option for readers that keep rows. A reader that handles each change, such as a projection that counts events, sees one upsert for each current row in place of the history, and no deletes. Give such a reader its own layer without the option.
+
+The option has no effect on `live: "sse"` and `live: "websocket"` reads. `follow` and the sync engine make their first read over plain HTTP in every mode, so they still start from the snapshot.
+
+## When the server sends the history
+
+The server answers with the ordinary read, and the client needs no special case, when:
+
+- no source serves the stream, or the server does not know the parameter,
+- the stream has a `snapshot-start` with no `snapshot-end` yet,
+- the source fails. The server logs a warning with the fault,
+- the request has an `offset` other than `-1`, or `live=sse` or `live=websocket`.
+
+The [access rules](/docs/servers/http#access) of the mount apply as they do to an ordinary read, and a missing stream still answers 404.
+
+A snapshot holds the collections that the table's stream class declares. A message of any other collection is in the history but not in a snapshot, so deploy a new collection to the server before the clients that read it.
+
+## Caching
+
+The response has `cache-control: private, no-cache`, or `public, no-cache` with `cacheVisibility: "public"`. A cache can store it but must ask the server before each use. The ETag names the offset of the snapshot, so an unchanged stream answers 304 with no body. See the [wire protocol](/docs/reference/http/protocol#snapshot-reads).
+
+## Read a snapshot in the owner process
+
+Code next to the storage reads the same rows with `table.snapshot()`:
+
+```ts
+// @filename: streams.ts
+export * from "./notes-streams.ts";
+// @filename: index.ts
+import { StateTable } from "@streamsy/projection";
+import { Workspace } from "./streams.ts";
+const WorkspaceTable = StateTable.define(Workspace);
+// ---cut---
+import { Effect, Stream } from "effect";
+import { Streams } from "@streamsy/core/protocol";
+
+const load = Effect.gen(function* () {
+  const table = WorkspaceTable.at({ workspaceId: "main" });
+  const { offset, rows } = yield* table.snapshot();
+  const changes = Streams.follow(Workspace.address({ workspaceId: "main" }), { offset });
+
+  return { rows, changes };
+});
+```
+
+`rows` holds `{ type, key, value }` with decoded values. `open` is `true` while the stream is inside a snapshot that has not ended. The rows can then include some that its `snapshot-end` removes, so read again later or follow the stream from the start.
+
+## Next steps
+
+- [State tables](/docs/projections/state-table): Define, migrate and run the table.
+- [Connect to a remote server](/docs/servers/remote): The other options of `RemoteStreams`.
+- [Browser sync](/docs/sync): Choose a client that keeps the rows.
