@@ -5,13 +5,13 @@ import {
   type CreateFailure,
   DurableState,
   type InvalidStreamParams,
+  type InputOffset,
   type Offset,
   type OffsetMismatch,
   type ReadFailure,
   type StreamGone,
   type StreamNotFound,
   Frontier,
-  ZERO_OFFSET,
 } from "@streamsy/core";
 import {
   Array,
@@ -148,7 +148,7 @@ export const IssueTrackerLive = Layer.effect(
 
     // A seed or a new workspace appends at the head it read, and only lands if
     // that head is still the tail.
-    const append = (workspaceId: string, change: WorkspaceChange, head: Offset) =>
+    const append = (workspaceId: string, change: WorkspaceChange, head: InputOffset) =>
       workspaces.at({ workspaceId }).append(workspaceEvents(workspaceId, head, [change]), {
         expectedOffset: head,
       });
@@ -213,7 +213,7 @@ export const IssueTrackerLive = Layer.effect(
 
       yield* workspaces.at({ workspaceId }).create();
       const starter = yield* stamp("proj");
-      yield* append(workspaceId, projectUpsert(starterProject(starter), starter), ZERO_OFFSET);
+      yield* append(workspaceId, projectUpsert(starterProject(starter), starter), "-1");
 
       return workspaceId;
     }).pipe(Effect.withSpan("IssueTracker.create"));

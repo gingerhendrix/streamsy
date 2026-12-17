@@ -2,7 +2,7 @@ import {
   DurableState,
   MemoryStorage,
   Streamsy,
-  type Offset,
+  type InputOffset,
   type StorageFault,
 } from "@streamsy/core";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -35,7 +35,7 @@ export type WorkspaceEvent = DurableState.CollectionsEvent<typeof Workspaces.col
  */
 export const workspaceEvents = (
   workspaceId: string,
-  sourceOffset: Offset,
+  sourceOffset: InputOffset,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
 ) => DurableState.changes(Workspaces, changes, { txid: sourceOffset });
 

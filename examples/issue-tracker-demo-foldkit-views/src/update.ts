@@ -1,4 +1,4 @@
-import { Offset, ZERO_OFFSET } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { Array, Option, Record, Schema } from "effect";
 import type { Update } from "foldkit";
 import { modifyFields } from "foldkit/struct";
@@ -37,7 +37,7 @@ export const init = (flags: Flags): UpdateReturn => ({
     rows: emptyRows,
     counts: { issueCountByProject: {}, statusCounts: [] },
     pending: [],
-    offset: ZERO_OFFSET,
+    offset: "-1",
     maybeSelectedProjectId: Option.none(),
     filter: "all",
     projectName: "",

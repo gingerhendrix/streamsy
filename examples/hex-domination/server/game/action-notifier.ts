@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- This module preserves a public Promise compatibility facade over protocol/runtime-owned application work. */
 /** Replay-safe, self-sufficient per-player action-required streams. */
-import { AppendResult, Offset, ZERO_OFFSET } from "@streamsy/core";
+import { AppendResult, InputOffset } from "@streamsy/core";
 import { Effect, Option, Schema, Stream } from "effect";
 import { PlayerActions, type GameStreams } from "./streams.ts";
 import { readHistory } from "./canonical.ts";
@@ -265,8 +265,8 @@ export function readActions(
     Effect.gen(function* () {
       const offset =
         options.cursor === undefined
-          ? ZERO_OFFSET
-          : yield* Schema.decodeEffect(Offset)(options.cursor);
+          ? "-1"
+          : yield* Schema.decodeEffect(InputOffset)(options.cursor);
       const stream = yield* PlayerActions;
       yield* stream.at(params).create();
       const immediate = yield* stream.at(params).read({ offset }).pipe(Stream.runHead);

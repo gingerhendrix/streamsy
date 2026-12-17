@@ -1,4 +1,4 @@
-import { DurableState, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, StorageOwner } from "@streamsy/core";
 import { StateTable } from "@streamsy/projection";
 import { DateTime, Effect } from "effect";
 import { FolderConflict } from "./domain.ts";
@@ -50,8 +50,8 @@ export const registerFolder = Effect.fn("Folder.register")(function* <E = never,
         DurableState.upsert("folder", value, { headers: { txid: input.txid, timestamp } }),
       ]);
 
-      // A table that has read nothing is at "-1". The head of an empty stream is the zero offset.
-      yield* folders.append(changes, { expectedOffset: offset === "-1" ? ZERO_OFFSET : offset });
+      // A table that has read nothing is at "-1", which also means "nothing was appended yet".
+      yield* folders.append(changes, { expectedOffset: offset });
 
       return value;
     }),
