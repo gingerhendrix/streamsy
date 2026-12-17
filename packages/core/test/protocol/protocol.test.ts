@@ -413,6 +413,47 @@ for (const constrained of [false, true]) {
       constrained,
     ));
 
+  it(`${mode}: forkOffset "-1" makes an empty child and is stored as the zero offset`, () =>
+    check(
+      Effect.gen(function* () {
+        const writer = yield* StreamsWriter;
+        const reader = yield* StreamsReader;
+        const control = yield* StreamsTest;
+        yield* writer.create(id, {
+          contentType: "text/plain",
+          initialData: new TextEncoder().encode("abc"),
+        });
+
+        for (const [name, first, second] of [
+          ["start-first", "-1", ZERO_OFFSET],
+          ["zero-first", ZERO_OFFSET, "-1"],
+        ] as const) {
+          const child = StreamId.make(name);
+          expect(yield* writer.fork(child, id, { forkOffset: first })).toMatchObject({
+            _tag: "Created",
+            offset: ZERO_OFFSET,
+          });
+          expect((yield* reader.read(child)).messages).toEqual([]);
+
+          const record = Option.getOrThrow(yield* control.storage.record(child));
+          expect(record.lifecycle.forkOffset).toBe(ZERO_OFFSET);
+
+          // A repeat matches in either spelling, and another offset still conflicts.
+          expect((yield* writer.fork(child, id, { forkOffset: first }))._tag).toBe("Exists");
+          expect((yield* writer.fork(child, id, { forkOffset: second }))._tag).toBe("Exists");
+          expect(
+            yield* Effect.flip(writer.fork(child, id, { forkOffset: next(ZERO_OFFSET) })),
+          ).toMatchObject({ _tag: "CreateConflict", reason: "config-mismatch" });
+        }
+
+        const part = StreamId.make("part");
+        yield* writer.fork(part, id, { forkOffset: "-1", forkSubOffset: 2 });
+        const { messages } = yield* reader.read(part);
+        expect(new TextDecoder().decode(messages[0]?.data)).toBe("ab");
+      }),
+      constrained,
+    ));
+
   it(`${mode}: fork prefix, sub-offset, inherited expiry and source classifications`, () =>
     check(
       Effect.gen(function* () {

@@ -74,8 +74,11 @@ const existingResult = Effect.fn("Protocol.existingResult")(function* (
 export const create = Effect.fnUntraced(function* (
   storage: StorageShape,
   id: StreamId,
-  options: CreateOptions = {},
+  input: CreateOptions = {},
 ): Effect.fn.Return<CreateResult, CreateError | StorageFault> {
+  // One spelling from here on: the record keeps a real offset, and a repeated create compares it.
+  const options = input.forkOffset === "-1" ? { ...input, forkOffset: ZERO_OFFSET } : input;
+
   yield* validateCreateOptions(id, options);
 
   // Capability refusal must not acquire records, read messages or attempt writes.
