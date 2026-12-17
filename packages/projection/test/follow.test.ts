@@ -1,5 +1,6 @@
 import { layer } from "@effect/vitest";
-import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { OutputRejected, TokenConflict } from "@streamsy/projection";
 import * as FamilyFixture from "./support/families.ts";
 import { ProjectionRetry } from "@streamsy/projection";

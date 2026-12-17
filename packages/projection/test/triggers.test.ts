@@ -2,15 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  DurableState,
-  Offset,
-  StorageFault,
-  StreamId,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, Offset, StorageFault, StreamId, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";

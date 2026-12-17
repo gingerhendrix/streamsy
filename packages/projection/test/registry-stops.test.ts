@@ -2,14 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  DurableState,
-  Offset,
-  StorageFault,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, Offset, StorageFault, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import {

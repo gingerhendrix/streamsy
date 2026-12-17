@@ -14,13 +14,8 @@ import {
   Schema,
   Stream,
 } from "effect";
-import {
-  Offset,
-  StorageFault,
-  StreamAddress,
-  ZERO_OFFSET,
-  type StreamsFault,
-} from "@streamsy/core";
+import { Offset, StorageFault, StreamAddress, type StreamsFault } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import {
   Protocol,
   Streams,

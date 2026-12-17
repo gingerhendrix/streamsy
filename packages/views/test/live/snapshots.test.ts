@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test runs its own page and instruments one input when needed. */
 import { expect, it } from "@effect/vitest";
-import { DurableState, MemoryStorage, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, MemoryStorage, StorageFault, Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Array, Deferred, Effect, Exit, Fiber, Schedule, Schema, Scope, Stream } from "effect";
 import { View, type LiveReader } from "../../src/index.ts";
 import type { Views } from "../../src/live.ts";

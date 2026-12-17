@@ -9,9 +9,9 @@ import {
   StreamNotFound,
   Streamsy,
   TransportFault,
-  ZERO_OFFSET,
   Frontier,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { View, ViewDataFault } from "@streamsy/views";
 import {

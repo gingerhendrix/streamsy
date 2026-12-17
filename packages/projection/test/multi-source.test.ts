@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import * as FamilyFixture from "./support/families.ts";
 import { expect } from "vitest";
 import { Array, Effect, Option, Record, Schema } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams } from "@streamsy/core/protocol";
 import {
   CheckpointStore,

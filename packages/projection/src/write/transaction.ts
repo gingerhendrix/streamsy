@@ -1,6 +1,6 @@
 import { Array, Effect, Option, Record } from "effect";
-import { type OwnerId, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
-import { CurrentOwner, isForeignOwner } from "@streamsy/core/internal";
+import { type OwnerId, StorageOwner } from "@streamsy/core";
+import { CurrentOwner, isForeignOwner, ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import type { Pending, RetireRequest } from "./model.ts";
 import {

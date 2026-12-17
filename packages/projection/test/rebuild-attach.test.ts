@@ -1,7 +1,7 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
-import { MemoryStorage, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { MemoryStorage, StorageFault, Streamsy } from "@streamsy/core";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { CheckpointRecord, recordKey } from "@streamsy/projection/checkpoint";
 import { canonicalParams, encodeKey } from "../src/unit.ts";
@@ -19,7 +19,7 @@ import {
 } from "./support/generation-outputs.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import { currentRecords, withRecords } from "./support/owner-parts.ts";
-import { OWNER_RECORDS_LIST_UNSUPPORTED } from "@streamsy/core/internal";
+import { OWNER_RECORDS_LIST_UNSUPPORTED, ZERO_OFFSET } from "@streamsy/core/internal";
 
 const host = withFamilies(layerSqlite(1), Facts, Numbers, Accepted);
 

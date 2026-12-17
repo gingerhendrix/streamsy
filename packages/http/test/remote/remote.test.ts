@@ -15,7 +15,8 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { TransportFault } from "@streamsy/core";
-import { StreamAddress, StreamId, ZERO_OFFSET } from "@streamsy/core";
+import { StreamAddress, StreamId } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { MemoryStorage } from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { HttpRouter } from "effect/http";

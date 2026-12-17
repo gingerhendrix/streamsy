@@ -8,8 +8,7 @@ import { memoryHost } from "./support/memory-host.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import * as FamilyFixture from "./support/families.ts";
 import { Schema } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
-import { attachOffsets } from "@streamsy/core/internal";
+import { attachOffsets, ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 
 for (const [name, host] of [

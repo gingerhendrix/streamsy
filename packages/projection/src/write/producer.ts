@@ -1,8 +1,7 @@
 /* oxlint-disable typescript/no-misused-spread -- CheckpointRecord is a Schema.Struct plain data record. */
 import { appendPinned } from "../outputs.ts";
 import { Array, Effect, Option, Predicate, Record } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
-import { MAX_PRODUCER_ID_LENGTH, fitKey } from "@streamsy/core/internal";
+import { MAX_PRODUCER_ID_LENGTH, fitKey, ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,

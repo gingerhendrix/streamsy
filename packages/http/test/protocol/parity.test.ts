@@ -2,7 +2,7 @@ import { routes as protocolRoutes } from "../../src/adapter.ts";
 // oxlint-disable effecttsgo/async-function -- These tests exercise the named Web conversion boundary and consume actual response bytes.
 import { expect, it } from "vitest";
 import { Clock, Effect, Layer, ManagedRuntime, Record as EffectRecord } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { MemoryStorage } from "@streamsy/core";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { StreamId } from "@streamsy/core";

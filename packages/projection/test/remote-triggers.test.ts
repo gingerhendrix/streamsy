@@ -13,8 +13,8 @@ import {
   Streamsy,
   Frontier,
   TransportFault,
-  ZERO_OFFSET,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Projection } from "@streamsy/projection";

@@ -21,11 +21,11 @@ import {
 import {
   StreamsyOffset,
   StreamId,
-  ZERO_OFFSET,
   type Mutation,
   type StorageFault,
   StorageOwner,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import {
   testHost,

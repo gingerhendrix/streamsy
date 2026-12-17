@@ -14,7 +14,6 @@ import {
   type StreamNotFound,
   type StreamsFault,
   type Streamsy,
-  ZERO_OFFSET,
 } from "@streamsy/core";
 import { Streams, StreamsWriter, type StreamRoute } from "@streamsy/core/protocol";
 import type { Slice, Slices } from "./batch.ts";
@@ -43,7 +42,13 @@ import { START, storedOffset } from "./stored-offset.ts";
 import { Change, message } from "./state-table-message.ts";
 import { decodeRow, encodeRow, storedValues } from "./state-table-rows.ts";
 import { currentStore, ownerStore } from "./state-table-owner.ts";
-import { bindDeclaration, OwnerBackend, ownerParts, type Bindable } from "@streamsy/core/internal";
+import {
+  bindDeclaration,
+  OwnerBackend,
+  ownerParts,
+  type Bindable,
+  ZERO_OFFSET,
+} from "@streamsy/core/internal";
 import { createTables } from "./state-table-sql.ts";
 import type { Head, Store } from "./state-table-store.ts";
 import { TransactionGenerationOutputs } from "./per-generation.ts";

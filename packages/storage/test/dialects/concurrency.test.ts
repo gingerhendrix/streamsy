@@ -17,7 +17,8 @@ import {
   Result,
   type Scope,
 } from "effect";
-import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
+import { StreamId, type Mutation, StorageOwner } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import { makeBoundaryTestProbe } from "../../src/boundary.ts";

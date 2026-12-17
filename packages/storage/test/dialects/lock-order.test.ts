@@ -10,11 +10,11 @@ import {
   StreamsyOffset,
   ProducerId,
   StreamId,
-  ZERO_OFFSET,
   type Mutation,
   type StreamLifecycle,
   StorageOwner,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { SqlClient } from "effect/sql";
 import { storageLayer } from "../../src/storage.ts";
 import {

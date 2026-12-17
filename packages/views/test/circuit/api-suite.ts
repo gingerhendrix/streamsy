@@ -22,7 +22,8 @@ import {
   migrateViews,
   type Fixture,
 } from "../support/memory.ts";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Projection, ProjectionWakeup, StateTable } from "@streamsy/projection";
 import { AlarmSlot } from "../../../cloudflare/src/alarm.ts";
 import { makeWakeups } from "../../../cloudflare/src/object-runtime.ts";

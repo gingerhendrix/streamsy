@@ -1,4 +1,5 @@
-import { Operations, StreamId, ZERO_OFFSET, StorageOwner } from "@streamsy/core";
+import { Operations, StreamId, StorageOwner } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect, test } from "vitest";

@@ -1,9 +1,9 @@
-import { memoryStorageLayer as memoryStorage } from "@streamsy/core/internal";
+import { memoryStorageLayer as memoryStorage, ZERO_OFFSET } from "@streamsy/core/internal";
 import { routes as protocolRoutes } from "../../src/adapter.ts";
 // oxlint-disable effecttsgo/async-function -- Web boundary tests use requests and response body promises.
 import { expect, it } from "vitest";
 import { Effect, Layer, Schema } from "effect";
-import { StreamId, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { StreamId, StorageOwner } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import { MemoryStorage } from "@streamsy/core";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";

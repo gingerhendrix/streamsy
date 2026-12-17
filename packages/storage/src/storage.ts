@@ -7,6 +7,7 @@ import {
   buildStorageOwner,
   OwnerBackend,
   type OwnerRecordsApi,
+  ZERO_OFFSET,
 } from "@streamsy/core/internal";
 import {
   Array,
@@ -32,7 +33,6 @@ import {
   StoredMessage,
   StreamId,
   StreamRecord,
-  ZERO_OFFSET,
   type Mutation,
   type MutationApplied,
   MutationRejected,
