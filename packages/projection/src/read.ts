@@ -276,6 +276,13 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
       return yield* unreproducible("the input is shorter than the pin");
   }
 
+  // A compact can replace messages of the range, and the count then ends at another message. A
+  // remote read carries no message offsets, so only a local input has this check.
+  const end = offsets?.at(-1);
+
+  if (end !== undefined && end !== range.nextOffset)
+    return yield* unreproducible(`message ${range.count} is at ${end}, not ${range.nextOffset}`);
+
   const slice = {
     from: range.from,
     ...(yield* decodeMessages(input, address, messages, offsets)),
