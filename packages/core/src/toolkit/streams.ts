@@ -21,6 +21,7 @@ import type {
   StreamNotFound,
   StreamGone,
   InvalidReadRequest,
+  OffsetGone,
   NotSupported,
   CreateError,
   HeadError,
@@ -48,6 +49,7 @@ export type ReadFailure =
   | StreamNotFound
   | StreamGone
   | InvalidReadRequest
+  | OffsetGone
   | StreamsFault
   | DecodeFault;
 

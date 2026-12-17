@@ -142,7 +142,23 @@ export class InvalidReadRequest extends Schema.TaggedError<InvalidReadRequest>()
   },
 ) {}
 
-export type ReadError = StreamNotFound | StreamGone | InvalidReadRequest;
+/**
+ * The stream still exists, but it no longer has all the messages after `offset`. A read from
+ * `"-1"` gets the messages that are left. A retry at the same offset fails again.
+ */
+export class OffsetGone extends Schema.TaggedError<OffsetGone>()("OffsetGone", {
+  id: StreamId,
+  /** The offset that the caller sent. */
+  offset: Offset,
+  /** The trim point. Read from "-1" to start again. */
+  earliest: Offset,
+}) {
+  override get message(): string {
+    return `Stream ${this.id} no longer has the messages after ${this.offset}; the earliest offset to read from is ${this.earliest}`;
+  }
+}
+
+export type ReadError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone;
 
 export type ReadNextError = ReadError | NotSupported;
 
@@ -200,6 +216,7 @@ export type ProtocolError = HeadError | ReadNextError | CreateError | AppendErro
 /** Exhaustive record of every protocol tag, checked against the union it must cover. */
 const protocolErrorTags = {
   InvalidReadRequest: true,
+  OffsetGone: true,
   StreamNotFound: true,
   StreamGone: true,
   StreamClosed: true,

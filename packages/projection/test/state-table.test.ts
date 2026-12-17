@@ -2,7 +2,14 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { Batch, DurableState, Streamsy, StorageOwner } from "@streamsy/core";
+import {
+  Batch,
+  DurableState,
+  OffsetGone,
+  type StreamId,
+  Streamsy,
+  StorageOwner,
+} from "@streamsy/core";
 import { Protocol } from "@streamsy/core/protocol";
 import { bindingOf } from "../src/runner.ts";
 import { Change, message } from "../src/state-table-message.ts";
@@ -468,6 +475,45 @@ layer(host())((it) => {
           );
         }
       }),
+  );
+
+  it.effect("OffsetGone fails sync and a run with HistoryUnavailable and keeps the rows", () =>
+    Effect.gen(function* () {
+      const params = { id: "offset-gone" };
+      const stream = yield* Workspace;
+      const table = WorkspaceTable.at(params);
+      const store = yield* CheckpointStore;
+      yield* stream.at(params).create();
+      yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("a", 1)]));
+      yield* Projection.run(table);
+      const before = yield* database(table.inputs.state.id);
+      const checkpoint = yield* store.load(table);
+      yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("b", 2)]));
+      const { offset: earliest } = yield* stream.at(params).head();
+
+      const trimmed = {
+        ...stream,
+        wire: {
+          ...stream.wire,
+          read: (id: StreamId) => Effect.fail(new OffsetGone({ id, offset: earliest, earliest })),
+        },
+      };
+
+      for (const attempt of [
+        transaction(table.sync()).pipe(Effect.asVoid),
+        Projection.run(table).pipe(Effect.asVoid),
+      ])
+        expect(
+          yield* attempt.pipe(Effect.provideService(Workspace, trimmed), Effect.flip),
+        ).toMatchObject({
+          phase: "read",
+          isRetryable: false,
+          reason: { _tag: "HistoryUnavailable" },
+        });
+
+      expect(yield* database(table.inputs.state.id)).toEqual(before);
+      expect(yield* store.load(table)).toEqual(checkpoint);
+    }),
   );
 
   it.effect("failures during apply and checkpoint save roll back rows, head and checkpoint", () =>

@@ -15,6 +15,7 @@ import {
   DecodeFault,
   DurableState,
   type InvalidReadRequest,
+  type OffsetGone,
   type OwnerId,
   StorageFault,
   StorageOwner,
@@ -27,7 +28,7 @@ import type { Reader } from "@streamsy/core/protocol";
 import { ownerParts, type ProjectionMarksApi, ZERO_OFFSET } from "@streamsy/core/internal";
 import { runnerFailure } from "./failure.ts";
 import type { RunnerFailure } from "./registry.ts";
-import { InvalidSource, ProjectionFault } from "./fault.ts";
+import { HistoryUnavailable, InvalidSource, ProjectionFault } from "./fault.ts";
 import { encodeKey } from "./unit.ts";
 import { storageFault } from "./storage-fault.ts";
 import { START } from "./stored-offset.ts";
@@ -67,6 +68,16 @@ const invalid = (id: StreamId, message: string, cause: InvalidReadRequest) =>
   new ProjectionFault({
     phase: "read",
     reason: new InvalidSource({ message: `${message}: ${id}`, cause }),
+  });
+
+const historyUnavailable = (id: StreamId, cause: OffsetGone) =>
+  new ProjectionFault({
+    phase: "read",
+    reason: new HistoryUnavailable({
+      stream: id,
+      message: `Trigger ${id} no longer has the messages after its cursor`,
+      cause,
+    }),
   });
 
 const undecodable = (id: StreamId, message: string, cause: Schema.SchemaError) =>
@@ -307,6 +318,8 @@ export const triggersOf = <B>(
                         StreamGone: () => Effect.succeedNone,
                         InvalidReadRequest: (cause) =>
                           Effect.fail(invalid(id, "Invalid trigger read", cause)),
+                        // The trigger stops and keeps its cursor.
+                        OffsetGone: (cause) => Effect.fail(historyUnavailable(id, cause)),
                         TransportFault: (cause) =>
                           Effect.fail(
                             new StorageFault({
@@ -477,7 +490,12 @@ export const triggersOf = <B>(
 
               const result = yield* state.wire
                 .readNext(id, { offset: from, cursor: liveCursor, touch: false })
-                .pipe(Effect.result);
+                .pipe(
+                  Effect.asSome,
+                  // No retry can succeed. The next pass reads at this cursor and stops the trigger.
+                  Effect.catchTag("OffsetGone", () => Effect.succeedNone),
+                  Effect.result,
+                );
 
               if (Result.isFailure(result)) {
                 yield* Effect.logWarning(
@@ -488,15 +506,19 @@ export const triggersOf = <B>(
                 continue;
               }
 
-              const page = result.success;
-              liveCursor = page.cursor;
+              const page = Option.getOrUndefined(result.success);
+              liveCursor = page?.cursor;
               step = yield* Schedule.toStep(policy);
 
               // Take `state.changed` after the page arrives, under the permit that
               // `readRemote` holds. A pass that ran while readNext was in flight has
               // already completed the snapshot's deferred, and awaiting it would read
               // again from the old offset.
-              if (page.messages.length > 0 || page.nextOffset > position(from)) {
+              if (
+                page === undefined ||
+                page.messages.length > 0 ||
+                page.nextOffset > position(from)
+              ) {
                 const wait = yield* permit.withPermit(
                   Effect.gen(function* () {
                     if (stopped.has(id)) return Option.some(state.changed);

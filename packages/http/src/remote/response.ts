@@ -8,9 +8,10 @@ import {
   type ReadNextResult,
   type ReadResult,
 } from "@streamsy/core";
-import { type InputOffset, StreamId } from "@streamsy/core";
+import { type InputOffset, Offset, type StartOffset, StreamId } from "@streamsy/core";
 import {
   InvalidReadRequest,
+  OffsetGone,
   StreamNotFound,
   StreamGone,
   StreamBusy,
@@ -43,6 +44,8 @@ export interface DecodeContext {
   /** Resolved by the remote Layer for bodyless reads lacking Content-Type. */
   readonly contentType?: string;
   readonly expectedOffset?: InputOffset;
+  /** Where the read started. Absent means the start of the stream. */
+  readonly offset?: StartOffset;
   /** The request carried a producer tuple; 204 with state decodes as Duplicate. */
   readonly producer?: boolean;
 }
@@ -264,6 +267,33 @@ const appendConflict = (
       : new AppendConflict({ id: context.id, reason, message });
   });
 
+/**
+ * A `410` on a read. With `stream-earliest-offset` the stream lost the messages after the
+ * caller's offset. Without it the stream was deleted.
+ */
+const readGone = (
+  operation: Operation,
+  response: Wire.HttpResponse,
+  context: DecodeContext,
+): Effect.Effect<never, StreamGone | OffsetGone | TransportFault> =>
+  Effect.gen(function* () {
+    const earliest = yield* Wire.earliestOffset(operation, response);
+
+    if (earliest === undefined) return yield* new StreamGone({ id: context.id });
+
+    // A read from the start or from the tail has no offset that can be gone.
+    if (!Offset.is(context.offset))
+      return yield* Wire.failure(
+        operation,
+        "response",
+        `Unexpected stream-earliest-offset header on a read from ${context.offset ?? "-1"}`,
+        undefined,
+        response.status,
+      );
+
+    return yield* new OffsetGone({ id: context.id, offset: context.offset, earliest });
+  });
+
 export const read = (
   operation: Operation,
   response: Wire.HttpResponse,
@@ -272,7 +302,7 @@ export const read = (
   Effect.gen(function* () {
     if (response.status === 404) return yield* new StreamNotFound({ id: context.id });
 
-    if (response.status === 410) return yield* new StreamGone({ id: context.id });
+    if (response.status === 410) return yield* readGone(operation, response, context);
 
     if (response.status === 400)
       return yield* new InvalidReadRequest({
@@ -302,7 +332,7 @@ export const readNext = (
   Effect.gen(function* () {
     if (response.status === 404) return yield* new StreamNotFound({ id: context.id });
 
-    if (response.status === 410) return yield* new StreamGone({ id: context.id });
+    if (response.status === 410) return yield* readGone(operation, response, context);
 
     if (response.status === 400) {
       const feature = Wire.header(response, "stream-not-supported");

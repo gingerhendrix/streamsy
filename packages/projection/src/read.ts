@@ -2,6 +2,7 @@ import { Array, Effect, Option, Record } from "effect";
 import {
   type InputOffset,
   Offset,
+  type OffsetGone,
   type ReadMessage,
   type ReadResult,
   type StreamAddress,
@@ -61,12 +62,13 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
   const { wire: reader } = yield* address.stream;
 
-  const historyUnavailable = () =>
+  const historyUnavailable = (cause?: OffsetGone) =>
     new ProjectionFault({
       phase: "read",
       input,
       reason: new HistoryUnavailable({
         message: `Required history of ${address.id} after ${from} is unavailable`,
+        cause,
       }),
     });
 
@@ -84,6 +86,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       StreamNotFound: (cause) =>
         new ProjectionFault({ phase: "read", input, reason: inputNotFound(address.id, cause) }),
       StreamGone: () => historyUnavailable(),
+      OffsetGone: (cause) => historyUnavailable(cause),
       StorageFault: storageFailure,
       TransportFault: storageFailure,
     }),
@@ -245,6 +248,7 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
           }),
         StreamNotFound: () => unreproducible("the input is missing"),
         StreamGone: () => unreproducible("the input is gone"),
+        OffsetGone: () => unreproducible("the input no longer has the range"),
         StorageFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
         TransportFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
       }),

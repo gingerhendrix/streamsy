@@ -80,6 +80,8 @@ export function sse(
         Effect.catchTags({
           StreamNotFound: () => Effect.succeed({ frames: [], done: true }),
           StreamGone: () => Effect.succeed({ frames: [], done: true }),
+          // The client reconnects at the same offset and gets the 410.
+          OffsetGone: () => Effect.succeed({ frames: [], done: true }),
           NotSupported: () => Effect.succeed({ frames: [], done: true }),
         }),
       ),

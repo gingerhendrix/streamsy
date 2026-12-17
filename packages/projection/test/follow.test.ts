@@ -24,7 +24,13 @@ import {
   type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { StorageFault, TransportFault, type StreamsFault } from "@streamsy/core";
+import {
+  Offset,
+  OffsetGone,
+  StorageFault,
+  TransportFault,
+  type StreamsFault,
+} from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter, type Reader } from "@streamsy/core/protocol";
 import { StreamBusy } from "../../core/src/protocol/errors.ts";
 import { CheckpointStore, Projection, ProjectionFault } from "@streamsy/projection";
@@ -1088,3 +1094,99 @@ for (const reason of ["TokenConflict", "StreamBusy"] as const) {
       }),
     ));
 }
+
+/** The error of a trimmed input. `failed` counts the reads that got it. */
+const offsetGone = (id: typeof input.id, offset: string | undefined, failed: { count: number }) =>
+  Effect.suspend(() => {
+    failed.count += 1;
+
+    return Effect.fail(
+      new OffsetGone({
+        id,
+        offset: Offset.make(offset ?? ZERO_OFFSET),
+        earliest: Offset.make("0000000000000009_0000000000000000"),
+      }),
+    );
+  });
+
+/** A reader whose input reads fail once `lost` is true, as after a trim. */
+const trimmedReader =
+  (lost: () => boolean, failed: { count: number }) =>
+  (reader: Reader<StreamsFault>): Partial<Reader<StreamsFault>> => ({
+    read: (id, options) =>
+      Effect.suspend(() =>
+        lost() && id === input.id
+          ? offsetGone(id, options?.offset, failed)
+          : reader.read(id, options),
+      ),
+    readNext: (id, options) =>
+      Effect.suspend(() =>
+        lost() && id === input.id
+          ? offsetGone(id, options.offset, failed)
+          : reader.readNext(id, options),
+      ),
+  });
+
+test("an input that fails with OffsetGone stops with HistoryUnavailable and keeps its checkpoint", () =>
+  run(
+    Effect.gen(function* () {
+      yield* Streams.create(input);
+      yield* Streams.create(output);
+      yield* Streams.append(input, [1]);
+      yield* Projection.run(positives);
+      const store = yield* CheckpointStore;
+      const saved = yield* store.load(Projection.key(positives));
+      const failed = { count: 0 };
+
+      const failure = yield* withReader(
+        Effect.flip(Projection.run(positives)),
+        trimmedReader(() => true, failed),
+      );
+
+      expect(failure).toBeInstanceOf(ProjectionFault);
+      expect(failure).toMatchObject({
+        phase: "read",
+        isRetryable: false,
+        reason: { _tag: "HistoryUnavailable", cause: { _tag: "OffsetGone" } },
+      });
+      expect(failed.count).toBe(1);
+      expect(yield* store.load(Projection.key(positives))).toEqual(saved);
+
+      // The input is readable again, so the kept checkpoint resumes without a replay.
+      yield* Streams.append(input, [2]);
+      yield* Projection.run(positives);
+      expect(yield* readAll(output)).toEqual([1, 2]);
+    }),
+  ));
+
+test("follow ends with HistoryUnavailable when a parked wait fails with OffsetGone", () =>
+  run(
+    Effect.gen(function* () {
+      yield* Streams.create(input);
+      yield* Streams.create(output);
+      yield* Streams.append(input, [1]);
+      const failed = { count: 0 };
+      let lost = false;
+
+      const failure = yield* withReader(
+        Projection.follow(positives).pipe(
+          Stream.runForEach(() =>
+            Effect.sync(() => {
+              lost = true;
+            }),
+          ),
+          Effect.flip,
+        ),
+        trimmedReader(() => lost, failed),
+      );
+
+      expect(failure).toMatchObject({
+        phase: "read",
+        isRetryable: false,
+        reason: { _tag: "HistoryUnavailable", cause: { _tag: "OffsetGone" } },
+      });
+      // One failed wait, then the run that reports it.
+      expect(failed.count).toBe(2);
+      expect(yield* readAll(output)).toEqual([1]);
+    }),
+  ));

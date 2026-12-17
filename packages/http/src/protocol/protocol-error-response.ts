@@ -18,6 +18,13 @@ export function protocolErrorResponse(
       context.method === "HEAD" ? responses.noStore(responses.notFound()) : responses.notFound(),
     StreamGone: () =>
       context.method === "HEAD" ? responses.noStore(responses.gone()) : responses.gone(),
+    // A Streamsy extension. A 410 without the header means that the stream was deleted.
+    OffsetGone: ({ earliest }) =>
+      responses.noStore(
+        responses.text("Offset is no longer available", 410, {
+          "stream-earliest-offset": earliest,
+        }),
+      ),
     // The body names the source, which is the observable symptom of a fork that
     // landed on an owner that does not hold its source stream.
     ForkSourceNotFound: ({ source }) => responses.notFound(`Source stream not found: ${source}`),

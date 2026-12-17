@@ -218,6 +218,7 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
             }),
           StreamNotFound: notFound,
           StreamGone: unavailable,
+          OffsetGone: unavailable,
           StorageFault: readFault,
           TransportFault: readFault,
         }),

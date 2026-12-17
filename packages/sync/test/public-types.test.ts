@@ -5,6 +5,7 @@ import {
   type Frontier,
   type InputOffset,
   type InvalidStreamParams,
+  type OffsetGone,
   Streamsy,
 } from "@streamsy/core";
 import type { Streams } from "@streamsy/core/protocol";
@@ -158,6 +159,9 @@ test("the reason of a stream fault and the engine service have public names", ()
   expectTypeOf<Sync.StreamFaultReason>().toEqualTypeOf<
     Streams.FollowFailure | Streams.HeadFailure
   >();
+  expectTypeOf<
+    Extract<Sync.StreamFaultReason, { _tag: "OffsetGone" }>
+  >().toEqualTypeOf<OffsetGone>();
   expect(Schema.is(Sync.StreamFaultReason)(new SyncClosed())).toBe(false);
 
   expectTypeOf<Sync.EngineService>().toEqualTypeOf<Sync.Engine["Service"]>();

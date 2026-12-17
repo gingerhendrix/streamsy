@@ -12,6 +12,7 @@ import {
   InvalidEpochSeq,
   ForkSourceNotFound,
   NotSupported,
+  OffsetGone,
 } from "../../src/protocol/errors.ts";
 
 const id = StreamId.make("events");
@@ -67,4 +68,10 @@ check(
   NotSupported,
   new NotSupported({ id, feature: "fork" }),
   "Stream events does not support fork",
+);
+
+check(
+  OffsetGone,
+  new OffsetGone({ id, offset: Offset.make("old"), earliest: Offset.make("trim") }),
+  "Stream events no longer has the messages after old; the earliest offset to read from is trim",
 );

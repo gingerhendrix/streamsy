@@ -1,4 +1,4 @@
-import type { Streamsy } from "@streamsy/core";
+import type { StartOffset, Streamsy } from "@streamsy/core";
 import { bind, type Identifiers } from "@streamsy/core/internal";
 import { Context, Effect, Fiber, Layer, Scope } from "effect";
 import { HttpClient, type HttpClientRequest } from "effect/http";
@@ -161,14 +161,18 @@ export function layerProtocol(options: Options) {
             : Effect.succeed(known);
         });
 
-      const decodeNext = (response: HttpResponse, id: StreamId) =>
+      const decodeNext = (response: HttpResponse, id: StreamId, offset: StartOffset) =>
         Effect.gen(function* () {
           const known =
             response.status === 204 && header(response, "content-type") === undefined
               ? yield* originalType(id)
               : undefined;
 
-          return yield* Response.readNext("readNext", response, { id, contentType: known });
+          return yield* Response.readNext("readNext", response, {
+            id,
+            contentType: known,
+            offset,
+          });
         }).pipe(Effect.tap(remember(id)));
 
       const sse =
@@ -178,7 +182,7 @@ export function layerProtocol(options: Options) {
                 const response = yield* send("readNext", () => request.readNext(id, input));
                 yield* forgetMissing(id, response);
 
-                if (response.status !== 200) return yield* decodeNext(response, id);
+                if (response.status !== 200) return yield* decodeNext(response, id, input.offset);
                 const mediaType = yield* contentType("readNext", response);
 
                 if (!sseContentType(mediaType))
@@ -199,7 +203,8 @@ export function layerProtocol(options: Options) {
           "read",
           id,
           () => request.read(id, input),
-          (operation, response) => Response.read(operation, response, { id }),
+          (operation, response) =>
+            Response.read(operation, response, { id, offset: input?.offset }),
         ).pipe(Effect.tap(remember(id)));
 
       const longPoll: Reader<TransportFault>["readNext"] = (id, input) =>
@@ -207,7 +212,7 @@ export function layerProtocol(options: Options) {
           "readNext",
           id,
           () => request.readNext(id, input),
-          (_, response) => decodeNext(response, id),
+          (_, response) => decodeNext(response, id, input.offset),
         );
 
       // The constructor is read only in websocket mode, so other modes do not require it.

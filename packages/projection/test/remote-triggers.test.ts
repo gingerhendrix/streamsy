@@ -8,6 +8,7 @@ import {
   DurableState,
   MemoryStorage,
   Offset,
+  OffsetGone,
   StorageFault,
   StreamId,
   Streamsy,
@@ -112,6 +113,13 @@ const offline = new TransportFault({
   reason: "request",
   message: "owner B offline",
 });
+
+const offsetGone = (id: StreamId) =>
+  new OffsetGone({
+    id,
+    offset: Offset.make(ZERO_OFFSET),
+    earliest: Offset.make("0000000000000009_0000000000000000"),
+  });
 
 for (const [label, local] of [
   ["memory", memoryHost()],
@@ -556,7 +564,14 @@ const it = {
     }),
   );
 
-  for (const fault of ["decode", "cursor", "request"] as const) {
+  const stopReasons = {
+    decode: "DecodeFault",
+    cursor: "DecodeFault",
+    request: "InvalidSource",
+    offset: "HistoryUnavailable",
+  } as const;
+
+  for (const fault of ["decode", "cursor", "request", "offset"] as const) {
     it.effect(
       `${fault} faults stop only that remote trigger; rescan and retry clear the stop`,
       () =>
@@ -582,18 +597,20 @@ const it = {
                 read: (id, options) =>
                   broken && fault === "request"
                     ? Effect.fail(new InvalidReadRequest({ id, message: "bad request" }))
-                    : wake.wire.read(id, options).pipe(
-                        Effect.map((page) =>
-                          !broken
-                            ? page
-                            : {
-                                ...page,
-                                ...(fault === "cursor"
-                                  ? { nextOffset: "invalid" }
-                                  : { messages: [{ data: new TextEncoder().encode("{}") }] }),
-                              },
+                    : broken && fault === "offset"
+                      ? Effect.fail(offsetGone(id))
+                      : wake.wire.read(id, options).pipe(
+                          Effect.map((page) =>
+                            !broken
+                              ? page
+                              : {
+                                  ...page,
+                                  ...(fault === "cursor"
+                                    ? { nextOffset: "invalid" }
+                                    : { messages: [{ data: new TextEncoder().encode("{}") }] }),
+                                },
+                          ),
                         ),
-                      ),
               },
             }),
           );
@@ -606,7 +623,7 @@ const it = {
           ).toBe(true);
           expect((yield* registry.status)[0]!.triggers[0]!.failure).toMatchObject({
             value: {
-              reason: Option.some(fault === "request" ? "InvalidSource" : "DecodeFault"),
+              reason: Option.some(stopReasons[fault]),
               isRetryable: false,
             },
           });
@@ -635,6 +652,66 @@ const it = {
         }),
     );
   }
+
+  it.effect("a follower that gets OffsetGone stops its trigger and does not read again", () =>
+    Effect.gen(function* () {
+      const wake = (yield* Wake).singleton;
+      yield* wake.create();
+      yield* source("one");
+      yield* request("one");
+      const trimmed = yield* Deferred.make<void>();
+      let isTrimmed = false;
+      let failed = 0;
+      const seen: Array<string> = [];
+      const projection = declaration("follower-offset-gone", seen);
+      yield* Layer.build(Projection.attach(projection, { durable: true, triggers: [Wake] })).pipe(
+        Effect.provideService(Wake, {
+          owner: wake.owner,
+          singleton: wake,
+          wire: {
+            ...wake.wire,
+            read: (id, options) =>
+              Effect.suspend(() =>
+                isTrimmed ? Effect.fail(offsetGone(id)) : wake.wire.read(id, options),
+              ),
+            readNext: (id) =>
+              Effect.andThen(
+                Deferred.await(trimmed),
+                Effect.suspend(() => {
+                  failed += 1;
+
+                  return Effect.fail(offsetGone(id));
+                }),
+              ),
+          },
+        }),
+      );
+      const registry = yield* Projection.Registry;
+      const records = yield* currentRecords;
+      yield* eventually(
+        Effect.sync(() => seen.length),
+        (n) => n === 1,
+      );
+      const saved = yield* records.read(cursorKey(projection.id));
+      expect(Option.isSome(saved)).toBe(true);
+
+      isTrimmed = true;
+      yield* Deferred.succeed(trimmed, undefined);
+
+      const status = yield* eventually(registry.status, (s) =>
+        Option.isSome(s[0]!.triggers[0]!.failure),
+      );
+
+      expect(status[0]!.triggers[0]!.failure).toMatchObject({
+        value: { reason: Option.some("HistoryUnavailable"), isRetryable: false },
+      });
+      // A wait that parked before the first pass fails at an old cursor, so it counts too.
+      const before = failed;
+      yield* TestClock.adjust("10 minutes");
+      expect(failed).toBe(before);
+      expect(yield* records.read(cursorKey(projection.id))).toEqual(saved);
+    }),
+  );
 
   it.effect(
     "a failing remote still attempts later remote pages; gone streams keep their cursor",
