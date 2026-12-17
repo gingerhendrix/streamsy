@@ -84,6 +84,7 @@ same<typeof layerProtocol, typeof RemoteStreams.layerProtocol>(true);
 - An operation fails with a `TransportFault` whose `reason` is `request` when the HTTP request fails.
 - A `create` or `fork` fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest) before sending a request when both expiry options are set, or when `DateTime.make` cannot parse `expiresAt`. A `ttlSeconds` of 0 still counts as set.
 - An append with `expectedOffset` fails with `NotSupported` when `capabilities.expectedOffset` is `false`. An append with `producer` fails with `NotSupported` when `capabilities.producer` is `false`. The writer sends no request in these cases, and the error's [`hint`](/docs/reference/core/errors#notsupported) names the flag that is `false`.
+- A [`compact`](/docs/streams/compact) always fails with `NotSupported`, with the feature `compact`, and sends no request. Call it in the process that owns the storage.
 
 A create HTTP 400 response without `stream-not-supported` becomes `InvalidCreateRequest` for a plain create and [`InvalidForkRequest`](/docs/reference/core/errors#invalidforkrequest) for a fork. A 400 response with `stream-not-supported` becomes `NotSupported` instead.
 

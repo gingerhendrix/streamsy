@@ -258,6 +258,9 @@ import type {
   RemoveError,
   StorageFault,
   StreamId,
+  TrimError,
+  TrimOptions,
+  TrimResult,
 } from "@streamsy/core";
 import type * as P from "@streamsy/core/protocol";
 import { same } from "./reference-check.ts";
@@ -277,6 +280,10 @@ interface Writer<E = StorageFault> {
     options: AppendOptions,
   ) => Effect.Effect<AppendResult, AppendError | E>;
   readonly remove: (id: StreamId) => Effect.Effect<void, RemoveError | E>;
+  readonly compact: (
+    id: StreamId,
+    options: TrimOptions,
+  ) => Effect.Effect<TrimResult, TrimError | E>;
 }
 // ---cut-after---
 same<Writer, P.Writer>(true);
@@ -285,11 +292,14 @@ same<Writer<never>, P.Writer<never>>(true);
 
 `Writer` is the write side of the protocol, with the fault type `E`.
 
-| Member   | Does                                                                                            |
-| -------- | ----------------------------------------------------------------------------------------------- |
-| `create` | Creates the stream `id`, or forks it when `options.forkedFrom` is set                           |
-| `fork`   | Creates the stream `id` as a fork of `source`. It is `create` with `forkedFrom` set to `source` |
-| `append` | Appends the encoded body in `options.data` as one request                                       |
-| `remove` | Deletes the stream `id`                                                                         |
+| Member    | Does                                                                                               |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `create`  | Creates the stream `id`, or forks it when `options.forkedFrom` is set                              |
+| `fork`    | Creates the stream `id` as a fork of `source`. It is `create` with `forkedFrom` set to `source`    |
+| `append`  | Appends the encoded body in `options.data` as one request                                          |
+| `remove`  | Deletes the stream `id`                                                                            |
+| `compact` | Replaces the messages of the State stream `id` up to `options.through` with a snapshot of its rows |
 
 `append` takes the protocol [`AppendOptions`](/docs/reference/core/options-and-results#appendoptions), which carry the encoded body and its content type. A stream class builds them from its items.
+
+`compact` does not check that `id` is a State stream. It fails with `InvalidTrimRequest` when a message up to `through` is not a State message. The writer of `RemoteStreams` fails with `NotSupported`. See [Compact](/docs/streams/compact).

@@ -373,6 +373,41 @@ same<
 
 Projection, `@streamsy/http`, and the storage hosts use `owner` and `wire`. An application uses only the methods. `owner` is the [`OwnerId`](/docs/reference/core/storage#ownerid) of the storage owner that stores the stream, so `stream.owner === owner.id` tests ownership.
 
+## `Streamsy.StateOperations`
+
+```ts
+// ---cut-start---
+import type { Effect } from "effect";
+import type {
+  InvalidStreamParams,
+  StreamAddress,
+  TrimFailure,
+  TrimOptions,
+  TrimResult,
+} from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface StateOperations<E = never> {
+  readonly compact: (options: TrimOptions) => Effect.Effect<TrimResult, TrimFailure | E>;
+}
+
+type OperationsOf<Addr, E> = Addr extends { readonly collections: DurableState.Collections }
+  ? Streamsy.StateOperations<E>
+  : unknown;
+// ---cut-after---
+same<StateOperations, Streamsy.StateOperations>(true);
+same<StateOperations<InvalidStreamParams>, Streamsy.StateOperations<InvalidStreamParams>>(true);
+type Bytes = StreamAddress.StreamAddress<Uint8Array>;
+type State = Bytes & { readonly collections: {} };
+same<OperationsOf<Bytes, never>, Streamsy.OperationsOf<Bytes, never>>(true);
+same<OperationsOf<State, never>, Streamsy.OperationsOf<State, never>>(true);
+```
+
+`StateOperations` holds the methods that only the handle of a [`Streamsy.state`](#streamsystate) declaration has, beside those of [`StreamHandle`](#streamsystreamhandle). `compact` replaces the messages up to `through` with a snapshot of the rows at that offset. See [Compact](/docs/streams/compact).
+
+`OperationsOf<Addr, E>` is `StateOperations<E>` when the address type `Addr` has `collections`, and `unknown` otherwise, which adds nothing to a handle.
+
 ## `Streamsy.StreamSingleton`
 
 ```ts
@@ -390,7 +425,8 @@ interface StreamSingleton<
 > {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly singleton: Streamsy.StreamHandle<A, never, RD, RE, Addr>;
+  readonly singleton: Streamsy.StreamHandle<A, never, RD, RE, Addr> &
+    Streamsy.OperationsOf<Addr, never>;
 }
 // ---cut-after---
 interface Item {
@@ -444,7 +480,9 @@ interface StreamFamily<
 > {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE, Addr>;
+  readonly at: (
+    params: P,
+  ) => ForkableStreamHandle<P, A, RD, RE, Addr> & Streamsy.OperationsOf<Addr, InvalidStreamParams>;
 }
 
 interface ForkableStreamHandle<

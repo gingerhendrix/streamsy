@@ -173,6 +173,7 @@ Three cases still fail with a `ProjectionFault`:
 
 - An input that does not exist and has no checkpoint fails with `InputNotFound`, whose `stream` field names the stream to create.
 - Missing history on an input that still exists fails with `HistoryUnavailable`.
+- A pinned unit whose input messages a [compact](/docs/streams/compact#what-readers-see) replaced before settlement fails with `RangeUnreproducible` when the range no longer ends at the same message. Let pending units settle before you compact their input.
 - A pinned unit whose input is removed before settlement fails with `RangeUnreproducible` without running the gone unit. Retain input history until pending work settles, or call `Projection.forget(bound)` and raise `generation` to replay into fresh outputs ([Forget](/docs/projections/checkpoints#forget)).
 
 `Projection.follow` terminates once every input is closed and read. Detecting a later removal requires an attached runner or another `Projection.run` call.

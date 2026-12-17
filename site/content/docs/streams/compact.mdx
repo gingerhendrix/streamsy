@@ -1,0 +1,83 @@
+---
+title: Compact
+description: Replace the old messages of a Durable State stream with a snapshot of its rows, so the stream stays small and every reader still gets the right rows.
+---
+
+A Durable State stream keeps every change to every row. `compact` removes the messages up to an offset that you choose, and stores a snapshot of the rows at that offset in their place. The stream then holds one message for each live row, plus the messages after the offset.
+
+The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has `compact`. The handles of JSON and byte streams do not.
+
+## Compact a stream
+
+```ts
+// @filename: streams.ts
+export * from "./notes-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Effect } from "effect";
+import { Workspace } from "./streams.ts";
+
+const compactWorkspace = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const workspace = (yield* Workspace).at({ workspaceId });
+    const { offset } = yield* workspace.head();
+    const { removed } = yield* workspace.compact({ through: offset });
+    yield* Effect.log(`removed ${removed} messages`);
+  });
+```
+
+`through` is the last message to remove. It must be the offset of a message in the stream: a tail from `head`, the `offset` of an append or of a read batch, or the offset of an item in a projection. Streamsy has no rule for the age of a message, so your application chooses the offset and decides when to run the job.
+
+`removed` counts the messages that were removed, including an earlier snapshot. When an earlier compact already covers `through`, `compact` removes nothing and succeeds with `removed: 0`, so you can repeat a call safely.
+
+Appends can continue while a compact runs. The tail, the `closed` state and the expiry of the stream do not change, and a compact does not wake live readers.
+
+## What readers see
+
+| Reader                                                                   | What it gets                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| At `through` or later                                                    | Only the messages after its offset, as if there had been no compact |
+| Before `through`, or at the start                                        | The whole snapshot, and then the messages after `through`           |
+| Part way through a snapshot                                              | The rest of that snapshot, or all of a newer one                    |
+| A [`StateTable`](/docs/projections/state-table-operations) or its runner | The same as any reader. It needs no new code                        |
+
+The snapshot is a `reset`, a `snapshot-start`, the last upsert of each live row in the order of the writes, and a `snapshot-end`. A reader that follows the [State rules](/docs/streams/durable-state#read-and-fold-rows) ends with the rows that the full history gives.
+
+Two things in the old messages do not survive:
+
+- **`txid`:** The snapshot copies the last upsert of each live row byte for byte, with its headers. So a `txid` survives only for the last write of each live row. The `txid` of an earlier write, or of a delete, is gone. Do not wait for a `txid` that a compact can have removed.
+- **The number of changes:** A handler that counts changes, and does not keep rows, sees the rows of the snapshot as new upserts if it was behind `through`. Let such a projection pass `through` before you compact.
+
+A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop part way through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). Streamsy finds this from the offset at which the messages end, so it can miss a snapshot with exactly as many messages as it replaced, and an input over `RemoteStreams` has no such check. Run pinned projections past `through` before you compact.
+
+## Before the first compact in production
+
+- **Sync clients:** Release the `@streamsy/sync` version that drops optimistic writes at a snapshot to your clients first. An older client still gets the right server rows. But it can wait for the `txid` of a pending mutation, and a snapshot can have removed that `txid`.
+- **SQLite files:** SQLite keeps the freed pages for later writes, so the database file does not shrink. Run `VACUUM` on the database after a large compact to shrink it. `VACUUM` rewrites the whole file and cannot run in a transaction.
+- **Postgres:** The compact finds the messages to copy through an index when the table has statistics. Run `ANALYZE` after a large import and before the first compact.
+
+## Forks
+
+A stream that has a fork, or is one, cannot be compacted, and `compact` fails with `InvalidTrimRequest`. The reverse also holds: a `fork` of a compacted stream fails with `CreateConflict`, with no `reason`.
+
+## Errors
+
+| Error                 | Cause                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `InvalidTrimRequest`  | `through` is not the offset of a message in the stream                                                                |
+| `InvalidTrimRequest`  | A `snapshot-start` at or before `through` has no `snapshot-end` or `reset` yet at `through`. Choose another offset    |
+| `InvalidTrimRequest`  | A message at or before `through` is not a State message                                                               |
+| `InvalidTrimRequest`  | The stream has a fork, or is one                                                                                      |
+| `StreamNotFound`      | No stream exists for the ID, or it expired                                                                            |
+| `StreamGone`          | The stream was removed while forks still reference it                                                                 |
+| `StreamBusy`          | Other compacts of the same stream committed first, 5 times in a row. You can call again                               |
+| `NotSupported`        | The stream is bound over `RemoteStreams`. Call `compact` in the process that owns the storage. There is no HTTP route |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                                           |
+
+`compact` plans the snapshot first, without a lock. It holds the key and the offset of each live row in memory, but no row values. It then replaces the messages in one transaction, so a failure leaves the stream as it was.
+
+## Next steps
+
+- [Durable State streams](/docs/streams/durable-state): Declare rows, write changes, and fold them.
+- [Choose storage](/docs/storage): Every Streamsy storage host supports `compact`.
+- [`Streamsy.StateOperations`](/docs/reference/core/streamsy#streamsystateoperations): The signature of `compact`.
