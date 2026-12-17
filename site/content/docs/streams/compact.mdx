@@ -43,10 +43,11 @@ Appends can continue while a compact runs. The tail, the `closed` state and the 
 
 The snapshot is a `reset`, a `snapshot-start`, the last upsert of each live row in the order of the writes, and a `snapshot-end`. A reader that follows the [State rules](/docs/streams/durable-state#read-and-fold-rows) ends with the rows that the full history gives.
 
-Two things in the old messages do not survive:
+Three things in the old messages do not survive:
 
 - **`txid`:** The snapshot copies the last upsert of each live row byte for byte, with its headers. So a `txid` survives only for the last write of each live row. The `txid` of an earlier write, or of a delete, is gone. Do not wait for a `txid` that a compact can have removed.
 - **The number of changes:** A handler that counts changes, and does not keep rows, sees the rows of the snapshot as new upserts if it was behind `through`. Let such a projection pass `through` before you compact.
+- **Deletes:** The snapshot holds only live rows. A reader that keeps rows drops the deleted ones at the `reset`, but a [trigger](/docs/projections/attach#trigger-streams) keeps no rows and skips the `reset`. If a trigger was behind `through`, it does not see the delete of a removed source, so it does not request the run that clears the outputs of that source. Let every trigger that reads a frontier stream pass `through` before you compact that stream.
 
 A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop part way through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). The pin holds the offset of the first message of the unit, so the retry finds every compact that removed one of its messages. The limit is an input over `RemoteStreams`, which carries no message offsets: there a retry can read the snapshot in place of the old messages. Run pinned projections past `through` before you compact.
 
