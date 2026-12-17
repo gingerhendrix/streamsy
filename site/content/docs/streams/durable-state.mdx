@@ -139,7 +139,7 @@ Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection 
 
 ## Keep a stream small
 
-[`compact`](/docs/streams/compact) replaces the messages up to an offset with a snapshot of the rows at that offset. Run it on a schedule when a stream gets many changes to the same rows.
+[`compact`](/docs/streams/compact) replaces the messages up to an offset with a snapshot of the rows at that offset. Run it on a schedule when a stream gets many changes to the same rows. A State handle has no [`trim`](/docs/streams/trim), because a trim can lose rows.
 
 ## Next steps
 

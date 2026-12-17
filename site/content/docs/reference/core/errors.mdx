@@ -138,7 +138,7 @@ interface StreamBusy {
 same<StreamBusy, Fields<Core.StreamBusy>>(true);
 ```
 
-An append fails with `StreamBusy` when other writers keep committing to the stream first. The append plans its write again after each lost commit, and it gives up after 64 attempts. A `compact` fails with `StreamBusy` when other compacts of the same stream commit first 5 times. The request is safe to send again. Over HTTP, the server answers `StreamBusy` with a `503`.
+An append fails with `StreamBusy` when other writers keep committing to the stream first. The append plans its write again after each lost commit, and it gives up after 64 attempts. A `trim` or a `compact` fails with `StreamBusy` when other trims or compacts of the same stream commit first 5 times. The request is safe to send again. Over HTTP, the server answers `StreamBusy` with a `503`.
 
 ### `StaleEpoch`
 
@@ -253,7 +253,7 @@ interface CreateConflict {
 same<CreateConflict, Fields<Core.CreateConflict>>(true);
 ```
 
-A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the id. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out. A fork of a [compacted](/docs/streams/compact#forks) stream also has no `reason`.
+A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the id. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out. A fork of a [trimmed](/docs/streams/trim#forks) or [compacted](/docs/streams/compact#forks) stream also has no `reason`.
 
 ### `ForkSourceNotFound`
 
@@ -310,9 +310,9 @@ interface NotSupported {
 same<NotSupported, Fields<Core.NotSupported>>(true);
 ```
 
-An operation fails with `NotSupported` when the host or the remote client does not support `feature`, for example `fork`, `producer`, `expected-offset`, or `compact`. An append on the memory host or a storage host never fails with `NotSupported`.
+An operation fails with `NotSupported` when the host or the remote client does not support `feature`, for example `fork`, `producer`, `expected-offset`, `trim`, or `compact`. An append on the memory host or a storage host never fails with `NotSupported`.
 
-`hint`, when present, says how to turn the feature on, and the error's `message` ends with it. The `RemoteStreams` writer sets it when a `capabilities` flag is `false` and refuses an append, and always for `compact`.
+`hint`, when present, says how to turn the feature on, and the error's `message` ends with it. The `RemoteStreams` writer sets it when a `capabilities` flag is `false` and refuses an append, and always for `trim` and `compact`.
 
 ### `InvalidReadRequest`
 
@@ -350,7 +350,7 @@ interface OffsetGone {
 same<OffsetGone, Fields<Core.OffsetGone>>(true);
 ```
 
-A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
+A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read, because a [trim](/docs/streams/trim) or a `compact` with a `replace` function removed some. The `compact` of a State stream never causes it. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
 
 ### `InvalidTrimRequest`
 
@@ -368,7 +368,7 @@ interface InvalidTrimRequest {
 same<InvalidTrimRequest, Fields<Core.InvalidTrimRequest>>(true);
 ```
 
-A `compact` fails with `InvalidTrimRequest` when `through` is not the offset of a message in the stream, when a State snapshot is open at `through`, when a message at or before `through` is not a State message, or when the stream has a fork or is one. `message` says why. See [Compact](/docs/streams/compact#errors).
+A `trim` or a `compact` fails with `InvalidTrimRequest` when `through` is not the offset of a message in the stream, or when the stream has a fork or is one. The `compact` of a State stream also fails with it when a snapshot is open at `through`, or when a message at or before `through` is not a State message. The `compact` of a JSON or bytes stream fails with it when a message does not decode. `message` says why. See [Trim](/docs/streams/trim#errors) and [Compact](/docs/streams/compact#errors).
 
 ### `CreateConflictReason`
 
@@ -488,7 +488,7 @@ type TrimError = StreamNotFound | StreamGone | InvalidTrimRequest | StreamBusy |
 same<TrimError, Core.TrimError>(true);
 ```
 
-`compact` fails with `TrimError`. HTTP has no route for `compact`, so `InvalidTrimRequest` is not part of [`ProtocolError`](#protocolerror).
+`trim` and `compact` fail with `TrimError`. HTTP has no route for them, so `InvalidTrimRequest` is not part of [`ProtocolError`](#protocolerror).
 
 ### `AppendBaseError`
 

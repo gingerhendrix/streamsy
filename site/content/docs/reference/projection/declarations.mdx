@@ -136,6 +136,7 @@ interface WritePath<out Q> {
 // ---cut-end---
 interface CurrentProjection<Inputs extends InputMap, S, E, R, Q> extends Identity {
   readonly inputs: Inputs;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state: BoundState<S>;
   readonly writePath: WritePath<Q>;
   readonly process: (

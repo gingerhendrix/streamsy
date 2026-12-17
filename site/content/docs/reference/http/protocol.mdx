@@ -272,7 +272,7 @@ same<typeof LiveCloseCode, typeof HttpAdapter.LiveCloseCode>(true);
 same<LiveCloseCode, HttpAdapter.LiveCloseCode>(true);
 ```
 
-`LiveCloseCode` names the close codes of a live socket. `closeCodeForStatus` maps a read status to one: 404 to `NotFound`, 410 to `Gone`, and any other status to `InternalError`.
+`LiveCloseCode` names the close codes of a live socket. `closeCodeForStatus` maps a read status to one: 404 to `NotFound`, 410 to `Gone`, and any other status to `InternalError`. With the headers of the response as its second argument, it maps a 410 that has `stream-earliest-offset` to `CatchUpRequired`. The client then reads over HTTP and gets [`OffsetGone`](/docs/reference/core/errors#offsetgone).
 
 ### `HttpAdapter.openFrame` and `HttpAdapter.controlFrame`
 
@@ -286,7 +286,7 @@ import { same } from "./reference-check.ts";
 declare const LIVE_SOCKET_PROTOCOL: "streamsy-live.v1";
 declare function openFrame(contentType: string, streamNextOffset: Offset): string;
 declare function controlFrame(batch: HttpAdapter.LiveBatch): string;
-declare function closeCodeForStatus(status: number): HttpAdapter.LiveCloseCode;
+declare function closeCodeForStatus(status: number, headers?: Headers): HttpAdapter.LiveCloseCode;
 
 interface LiveBatch {
   readonly nextOffset: StartOffset;
@@ -479,7 +479,7 @@ A JSON stream answers with one JSON array of its messages, and the remote Layer 
 
 #### Catch-up reads
 
-A `GET` without `live` answers 200 with one page, even when the page is empty. The response includes an `etag`, and a matching `If-None-Match` header answers 304. `cache-control` is `private, max-age=60, stale-while-revalidate=300`, switching `private` to `public` when `cacheVisibility` is `"public"`. With `offset=now`, the response has an empty body (`[]` for JSON), `stream-up-to-date: true`, and `cache-control: no-store`.
+A `GET` without `live` answers 200 with one page, even when the page is empty. The response includes an `etag`, and a matching `If-None-Match` header answers 304. `cache-control` is `private, max-age=60, stale-while-revalidate=300`, switching `private` to `public` when `cacheVisibility` is `"public"`. A read from the start, with `offset=-1` or no `offset`, has `no-cache` in place of the two times, because a [trim](/docs/streams/trim) or a compact changes its answer. A cache can keep it, but asks the server with the `etag` first. With `offset=now`, the response has an empty body (`[]` for JSON), `stream-up-to-date: true`, and `cache-control: no-store`.
 
 #### Long poll
 
@@ -493,7 +493,7 @@ With `live=sse`, the server answers with `content-type: text/event-stream`. It s
 
 JSON streams emit each `data` event as a JSON array, `text/*` streams emit text with LF-normalized line endings, and other content types emit base64 with a `stream-sse-data-encoding: base64` response header.
 
-An SSE response ends between batches after `sseDeadlineMs` (60 s by default, scaled randomly from 0.9x to 1.1x) or when the stream is removed. Clients reconnect using the last `streamNextOffset`.
+An SSE response ends between batches after `sseDeadlineMs` (60 s by default, scaled randomly from 0.9x to 1.1x) or when the stream is removed. It also ends when a [trim](/docs/streams/trim) removes messages that the reader did not get yet, and the next request answers 410. Clients reconnect using the last `streamNextOffset`.
 
 #### `Stream-Touch`
 
@@ -513,7 +513,7 @@ The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs
 | 410    | The stream was removed while forks still reference it, or, with `stream-earliest-offset`, it no longer has all the messages after `offset` |
 | 426    | `live=websocket` on a host that does not take the socket upgrade, with `Upgrade: websocket`                                                |
 
-A `410` with the Streamsy header `stream-earliest-offset` is [`OffsetGone`](/docs/reference/core/errors#offsetgone), and has `cache-control: no-store`. The stream still exists, the header holds the lowest offset that a read can continue from, and a read from `-1` starts again. A `410` without the header is `StreamGone`. `RemoteStreams` makes the same split for catch-up reads, long polls, and SSE requests. It fails with a `TransportFault` whose `reason` is `response` when the header is not a valid offset.
+A `410` with the Streamsy header `stream-earliest-offset` is [`OffsetGone`](/docs/reference/core/errors#offsetgone), and has `cache-control: no-store`. The stream still exists, the header holds the lowest offset that a read can continue from, and a read from `-1` starts again. A `410` without the header is `StreamGone`. `RemoteStreams` makes the same split for catch-up reads, long polls, and SSE requests. An SSE request with such an `offset` gets the 410 in place of an event stream. It fails with a `TransportFault` whose `reason` is `response` when the header is not a valid offset.
 
 A `HEAD` answers with `content-type`, `stream-next-offset`, and `cache-control: no-store`, adding `stream-closed`, `stream-ttl`, and `stream-expires-at` when applicable.
 

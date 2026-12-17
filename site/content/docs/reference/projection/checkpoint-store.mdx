@@ -333,6 +333,7 @@ interface CheckpointRecord {
         readonly nextOffset: InputOffset;
         readonly count: number;
         readonly firstOffset?: Offset;
+        readonly horizon?: Offset;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -369,6 +370,7 @@ interface EncodedCheckpointRecord {
         readonly nextOffset: string;
         readonly count: number;
         readonly firstOffset?: string;
+        readonly horizon?: string;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -414,7 +416,7 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 | `state`    | The state as JSON                                                                                                                             |
 | `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
 
-`firstOffset` of a pending range is the storage offset of its first message, when the reader gave offsets. A retry that finds another first message fails with `RangeUnreproducible`. A pin without it still loads, and it is not part of the unit key.
+`firstOffset` of a pending range is the storage offset of its first message, when the reader gave offsets. `horizon` is the point that a [trim](/docs/streams/trim) had cut the input at, when there was one. A retry fails when it finds another first message, or a later trim that reached the first message. The fault is `RangeUnreproducible`. A pin without these fields still loads, and they are not part of the unit key.
 
 `pending.quiet` holds the handler-visible slice (`from`, `nextOffset`, `upToDate`) of each input that has no range in the pinned unit, so a retry shows that input as the first attempt did. It is not part of the unit key.
 

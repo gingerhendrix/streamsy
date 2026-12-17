@@ -5,7 +5,7 @@ description: Replace the old messages of a Durable State stream with a snapshot 
 
 A Durable State stream keeps every change to every row. `compact` removes the messages up to an offset that you choose, and stores a snapshot of the rows at that offset in their place. The stream then holds one message for each live row, plus the messages after the offset.
 
-The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has `compact`. The handles of JSON and byte streams do not.
+The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has this `compact`. The handles of JSON and byte streams have [`trim` and a `compact` with a `replace` function](/docs/streams/trim).
 
 ## Compact a stream
 
@@ -78,6 +78,7 @@ A stream that has a fork, or is one, cannot be compacted, and `compact` fails wi
 
 ## Next steps
 
+- [Trim](/docs/streams/trim): Remove the old messages of a JSON or bytes stream.
 - [Durable State streams](/docs/streams/durable-state): Declare rows, write changes, and fold them.
 - [Choose storage](/docs/storage): Every Streamsy storage host supports `compact`.
 - [`Streamsy.StateOperations`](/docs/reference/core/streamsy#streamsystateoperations): The signature of `compact`.

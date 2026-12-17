@@ -338,4 +338,4 @@ type TrimFailure = TrimError | StreamsFault;
 same<TrimFailure, Core.TrimFailure>(true);
 ```
 
-`compact` fails with `TrimFailure`.
+`trim` and `compact` fail with `TrimFailure`. The `compact` of a JSON or bytes handle adds `EncodeFault` and the errors of `replace`.

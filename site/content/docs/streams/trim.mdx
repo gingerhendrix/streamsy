@@ -1,0 +1,219 @@
+---
+title: Trim
+description: Remove the old messages of a JSON or bytes stream, or store messages that you choose in their place, so that a log does not grow for ever.
+---
+
+A stream keeps every message that it gets. `trim` removes the messages up to an offset that you choose. `compact` does the same, and stores the messages that your `replace` function returns in their place.
+
+The handles of JSON and byte streams have both. The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has neither, because they can lose rows. It has its own [`compact`](/docs/streams/compact), which takes no `replace`.
+
+**Before the first trim, read [Before the first trim in production](#before-the-first-trim-in-production).** A reader that is behind the cut gets the error `OffsetGone`, and an older client takes that for a deleted stream.
+
+## Trim a stream
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import type { Offset } from "@streamsy/core";
+import { Effect } from "effect";
+import { Orders } from "./streams.ts";
+
+const trimOrders = (through: Offset) =>
+  Effect.gen(function* () {
+    const orders = (yield* Orders).singleton;
+    const { removed } = yield* orders.trim({ through });
+    yield* Effect.log(`removed ${removed} messages`);
+  });
+```
+
+`through` is the last message to remove. It must be the offset of a message in the stream: a tail from `head`, the `offset` of an append or of a read batch, or the offset of an item in a projection.
+
+`removed` counts the messages that were removed. When an earlier trim or compact already covers `through`, the call removes nothing and succeeds with `removed: 0`, so you can repeat a call safely.
+
+Appends can continue during a trim. The tail, the `closed` state and the expiry of the stream do not change, and a trim does not wake live readers. You can trim a whole stream at its tail. The next append then gets the offset that it would have had.
+
+## Choose `through` by age
+
+Streamsy has no rule for the age of a message, so your application chooses the offset. A fold over the stream can find it from a time in the messages, because each entry of a fold has the offset of its item. This fold keeps, for each day, the offset of the last message before that day began:
+
+```ts
+import { Offset, Streamsy } from "@streamsy/core";
+import { Projection } from "@streamsy/projection";
+import { Effect, Schema } from "effect";
+
+const Report = Schema.Struct({ at: Schema.String, celsius: Schema.Finite });
+
+class Weather extends Streamsy.json<Weather>()("Weather/Reports", "weather", {
+  schema: Report,
+}) {}
+
+const DayStarts = Schema.Struct({
+  last: Schema.NullOr(Offset),
+  days: Schema.Array(Schema.Struct({ day: Schema.String, before: Schema.NullOr(Offset) })),
+});
+
+const weatherDays = Projection.fold({
+  id: "weather-days",
+  inputs: { weather: Weather },
+  transaction: true,
+  state: { schema: DayStarts, initial: { last: null, days: [] } },
+  fold: (state, { item, offset }) => {
+    if (offset === undefined) return Effect.succeed(state);
+    const day = item.at.slice(0, 10);
+    const newest = state.days.at(-1)?.day ?? "";
+    return Effect.succeed({
+      last: offset,
+      days: day > newest ? [...state.days, { day, before: state.last }] : state.days,
+    });
+  },
+}).singleton;
+
+/** Run this once a day, with a `firstDayToKeep` such as "2026-12-08". */
+const trimWeather = (firstDayToKeep: string) =>
+  Effect.gen(function* () {
+    const weather = (yield* Weather).singleton;
+    yield* Projection.run(weatherDays);
+    const { state } = yield* Projection.current(weatherDays);
+    const through = state.days.find(({ day }) => day >= firstDayToKeep)?.before;
+    if (through) yield* weather.trim({ through });
+  });
+```
+
+- The fold records where a day starts, not where it ends. A late message for an old day then cannot move the cut forward and remove newer messages.
+- The cut is never after the position of the fold, so the job cannot put its own fold behind the trim.
+- When no message is as new as `firstDayToKeep`, the job removes nothing.
+- The fold must run in the process that owns the storage. A read over `RemoteStreams` carries no message offsets.
+
+## Keep some messages
+
+`compact` gives `replace` the messages up to `through`, oldest first, and stores the messages that `replace` returns in their place, in that order.
+
+```ts
+import { type Offset, Streamsy } from "@streamsy/core";
+import { Effect, Schema, Stream } from "effect";
+
+const Job = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["started", "finished"]) });
+
+const Entry = Schema.Struct({
+  kind: Schema.Literals(["opening-balance", "payment"]),
+  amount: Schema.Finite,
+});
+
+class Jobs extends Streamsy.json<Jobs>()("Work/Jobs", "jobs", { schema: Job }) {}
+
+class Ledger extends Streamsy.json<Ledger>()("Work/Ledger", "ledger", { schema: Entry }) {}
+
+/** Keep the old messages that say that a job finished. */
+const compactJobs = (through: Offset) =>
+  Effect.gen(function* () {
+    const jobs = (yield* Jobs).singleton;
+    yield* jobs.compact({
+      through,
+      replace: Stream.filter(({ item }) => item.kind === "finished"),
+    });
+  });
+
+/** Replace the old messages with one message that holds their sum. */
+const compactLedger = (through: Offset) =>
+  Effect.gen(function* () {
+    const ledger = (yield* Ledger).singleton;
+    yield* ledger.compact({
+      through,
+      replace: (messages) =>
+        Stream.fromEffect(
+          Stream.runFold(
+            messages,
+            () => 0,
+            (sum, { item }) => sum + item.amount,
+          ).pipe(Effect.map((amount) => ({ item: { kind: "opening-balance" as const, amount } }))),
+        ),
+    });
+  });
+```
+
+Each message that `replace` gets is a `Stored` value, with an `item` and an `offset`. What you return decides what is stored:
+
+| `replace` returns                                            | What Streamsy stores                                 |
+| ------------------------------------------------------------ | ---------------------------------------------------- |
+| A `Stored` value that this call gave to it                   | A copy of the message, made in storage byte for byte |
+| `{ item }`                                                   | A new message with that item                         |
+| A spread or changed copy of a `Stored` value                 | A new message with its `item`                        |
+| A `Stored` value from another stream or from an earlier call | A new message with its `item`                        |
+| Nothing, an empty stream                                     | No message, the same as `trim`                       |
+
+- **To change an item, return `{ item }`.** Do not mutate the `item` of a `Stored` value. Streamsy copies the old bytes, so it would not store the change.
+- **`replace` can run more than once.** It runs again when another trim or compact of the stream commits while it runs. It must have no side effects.
+- **`replace` also gets what it stored before.** The result of the last compact is a part of the stream. The ledger above therefore counts an `opening-balance` as an amount.
+- **New messages are in memory until the write.** A copied message is in memory only as its offset, so filter a large stream and write small summaries.
+- **A failure changes nothing.** When `replace` fails, `compact` fails with the same error and the stream stays as it was.
+
+## What readers see
+
+| Reader                                  | What it gets                                                    |
+| --------------------------------------- | --------------------------------------------------------------- |
+| At `through` or later                   | Only the messages after its offset, as if there had been no cut |
+| Before `through`                        | `OffsetGone`, with the lowest offset that can still be read     |
+| From the start, with `"-1"`             | The messages that are left, with those of `replace` first       |
+| From the tail, with `"now"`             | Only new messages                                               |
+| Part way through a new `replace` result | The rest of that result                                         |
+
+`OffsetGone` says that the stream exists, but no longer has all the messages after the offset of the read. Read from `"-1"` to start again. Choose what your reader does with the messages that it lost:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import type { Offset } from "@streamsy/core";
+import { Effect, Stream } from "effect";
+import { Orders } from "./streams.ts";
+
+const readOrders = (saved: Offset) =>
+  Effect.gen(function* () {
+    const orders = (yield* Orders).singleton;
+    return orders
+      .read({ offset: saved })
+      .pipe(Stream.catchTag("OffsetGone", () => orders.read({ offset: "-1" })));
+  });
+```
+
+A read from the start can give messages that the reader already has. A page that a read already returned stays valid, and the next page of the same read can fail with `OffsetGone`.
+
+A projection stops on `OffsetGone` unless you set [`onOffsetGone`](/docs/projections/run#inputs-behind-a-trim) for the input. Every [live transport](/docs/reference/http/protocol#read) over HTTP reports the error too.
+
+## Before the first trim in production
+
+- **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first trim. An older client reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
+- **Update every process that opens the database first.** The trim point needs a new [storage schema version](/docs/reference/storage/sql-storage#sqlstoragelayer). An older Streamsy version refuses to open the upgraded database.
+- **Let projections pass `through`.** A pinned unit whose messages are gone cannot run again, and fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults).
+- **Expect cached pages for some minutes.** HTTP caches can keep an old catch-up page for up to 6 minutes, so a reader can still get removed messages from one. A read from the start always asks the server.
+- **Shrink SQLite files yourself.** SQLite keeps the freed pages for later writes. Run `VACUUM` after a large trim to [shrink the file](/docs/storage/sqlite#shrink-the-file).
+
+## Forks
+
+A stream that has a fork, or is one, cannot be trimmed, and the call fails with `InvalidTrimRequest`. The reverse also holds: a `fork` of a trimmed stream fails with `CreateConflict`, with no `reason`.
+
+## Errors
+
+| Error                 | Cause                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `InvalidTrimRequest`  | `through` is not the offset of a message in the stream                                                    |
+| `InvalidTrimRequest`  | The stream has a fork, or is one                                                                          |
+| `InvalidTrimRequest`  | `compact` only: a message that `replace` read does not decode                                             |
+| `EncodeFault`         | `compact` only: a new item does not encode with the schema of the stream                                  |
+| `StreamNotFound`      | No stream exists for the ID, or it expired                                                                |
+| `StreamGone`          | The stream was removed while forks still reference it                                                     |
+| `StreamBusy`          | Other trims or compacts of the same stream committed first, 5 times in a row. You can call again          |
+| `NotSupported`        | The stream is bound over `RemoteStreams`. Call it in the process that owns the storage. HTTP has no route |
+| `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                               |
+
+`compact` also fails with the errors of `replace`. An empty bytes item is a defect, as it is in an append.
+
+## Next steps
+
+- [Compact](/docs/streams/compact): Shrink a Durable State stream and keep its rows.
+- [Read errors](/docs/streams/read#errors): Every error of a read, with `OffsetGone`.
+- [Inputs behind a trim](/docs/projections/run#inputs-behind-a-trim): Choose what a projection does.
+- [`Streamsy.FactOperations`](/docs/reference/core/streamsy#streamsyfactoperations): The signatures of `trim` and `compact`.

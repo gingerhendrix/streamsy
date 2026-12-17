@@ -9,6 +9,7 @@
     "---Kinds of stream---",
     "durable-state",
     "compact",
+    "trim",
     "frontier",
     "custom"
   ]

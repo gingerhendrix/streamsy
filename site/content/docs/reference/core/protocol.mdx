@@ -256,6 +256,7 @@ import type {
   CreateOptions,
   CreateResult,
   RemoveError,
+  ReplaceOptions,
   StorageFault,
   StreamId,
   TrimError,
@@ -284,6 +285,11 @@ interface Writer<E = StorageFault> {
     id: StreamId,
     options: TrimOptions,
   ) => Effect.Effect<TrimResult, TrimError | E>;
+  readonly trim: (id: StreamId, options: TrimOptions) => Effect.Effect<TrimResult, TrimError | E>;
+  readonly replace: <E2, R>(
+    id: StreamId,
+    options: ReplaceOptions<E, E2, R>,
+  ) => Effect.Effect<TrimResult, TrimError | E | E2, R>;
 }
 // ---cut-after---
 same<Writer, P.Writer>(true);
@@ -292,14 +298,20 @@ same<Writer<never>, P.Writer<never>>(true);
 
 `Writer` is the write side of the protocol, with the fault type `E`.
 
-| Member    | Does                                                                                               |
-| --------- | -------------------------------------------------------------------------------------------------- |
-| `create`  | Creates the stream `id`, or forks it when `options.forkedFrom` is set                              |
-| `fork`    | Creates the stream `id` as a fork of `source`. It is `create` with `forkedFrom` set to `source`    |
-| `append`  | Appends the encoded body in `options.data` as one request                                          |
-| `remove`  | Deletes the stream `id`                                                                            |
-| `compact` | Replaces the messages of the State stream `id` up to `options.through` with a snapshot of its rows |
+| Member    | Does                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------- |
+| `create`  | Creates the stream `id`, or forks it when `options.forkedFrom` is set                                         |
+| `fork`    | Creates the stream `id` as a fork of `source`. It is `create` with `forkedFrom` set to `source`               |
+| `append`  | Appends the encoded body in `options.data` as one request                                                     |
+| `remove`  | Deletes the stream `id`                                                                                       |
+| `compact` | Replaces the messages of the State stream `id` up to `options.through` with a snapshot of its rows            |
+| `trim`    | Removes the messages of the stream `id` up to `options.through`                                               |
+| `replace` | Replaces the messages of the stream `id` up to `options.through` with the ones that `options.replace` returns |
 
 `append` takes the protocol [`AppendOptions`](/docs/reference/core/options-and-results#appendoptions), which carry the encoded body and its content type. A stream class builds them from its items.
 
-`compact` does not check that `id` is a State stream. It fails with `InvalidTrimRequest` when a message up to `through` is not a State message. The writer of `RemoteStreams` fails with `NotSupported`. See [Compact](/docs/streams/compact).
+`compact` does not check that `id` is a State stream. It fails with `InvalidTrimRequest` when a message up to `through` is not a State message. See [Compact](/docs/streams/compact).
+
+`trim` and `replace` take any stream, and do not check for a State stream, where they can lose rows. `replace` is the `compact` of a JSON or bytes handle, on encoded messages. See [Trim](/docs/streams/trim).
+
+The writer of `RemoteStreams` fails with `NotSupported` for all three, with the feature `trim` for `trim` and `compact` for the others.

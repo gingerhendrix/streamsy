@@ -344,7 +344,7 @@ same<HeadResult, Core.HeadResult>(true);
 
 `head` returns a `HeadResult`: the tail of the stream as `offset`, and its configuration, without any messages. Unlike a read, a `head` does not restart the time to live.
 
-## Compact
+## Trim and compact
 
 ### `TrimOptions`
 
@@ -361,7 +361,28 @@ interface TrimOptions {
 same<TrimOptions, Core.TrimOptions>(true);
 ```
 
-`TrimOptions` is the argument of [`compact`](/docs/streams/compact). `through` is the offset of the last message to remove.
+`TrimOptions` is the argument of [`trim`](/docs/streams/trim) and of the [`compact`](/docs/streams/compact) of a State stream. `through` is the offset of the last message to remove.
+
+### `ReplaceOptions`
+
+```ts
+// ---cut-start---
+import type { Stream } from "effect";
+import type * as Core from "@streamsy/core";
+import type { HeadMessage, Offset, StoredMessage } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface ReplaceOptions<E, E2, R> {
+  readonly through: Offset;
+  readonly replace: (
+    messages: Stream.Stream<StoredMessage, E>,
+  ) => Stream.Stream<HeadMessage, E2, R>;
+}
+// ---cut-after---
+same<ReplaceOptions<1, 2, 3>, Core.ReplaceOptions<1, 2, 3>>(true);
+```
+
+`ReplaceOptions` is the argument of `replace` on the protocol [`Writer`](/docs/reference/core/protocol#writer). `replace` gets the stored messages up to `through`, oldest first. It returns the messages to store in their place, each as a [`HeadMessage`](/docs/reference/core/storage#headmessage). A `Copy` must name a message that it got. The `compact` of a typed handle takes [`CompactOptions`](/docs/reference/core/streamsy#streamsyfactoperations) instead.
 
 ### `TrimResult`
 

@@ -394,7 +394,9 @@ interface StateOperations<E = never> {
 
 type OperationsOf<Addr, E> = Addr extends { readonly collections: DurableState.Collections }
   ? Streamsy.StateOperations<E>
-  : unknown;
+  : Addr extends StreamAddress.StreamAddress<infer A, infer RD, infer RE>
+    ? Streamsy.FactOperations<A, E, RD, RE>
+    : unknown;
 // ---cut-after---
 same<StateOperations, Streamsy.StateOperations>(true);
 same<StateOperations<InvalidStreamParams>, Streamsy.StateOperations<InvalidStreamParams>>(true);
@@ -406,7 +408,43 @@ same<OperationsOf<State, never>, Streamsy.OperationsOf<State, never>>(true);
 
 `StateOperations` holds the methods that only the handle of a [`Streamsy.state`](#streamsystate) declaration has, beside those of [`StreamHandle`](#streamsystreamhandle). `compact` replaces the messages up to `through` with a snapshot of the rows at that offset. See [Compact](/docs/streams/compact).
 
-`OperationsOf<Addr, E>` is `StateOperations<E>` when the address type `Addr` has `collections`, and `unknown` otherwise, which adds nothing to a handle.
+`OperationsOf<Addr, E>` is `StateOperations<E>` when the address type `Addr` has `collections`, and [`FactOperations`](#streamsyfactoperations) for the address of another declaration.
+
+## `Streamsy.FactOperations`
+
+```ts
+// ---cut-start---
+import type { Effect, Stream } from "effect";
+import type { EncodeFault, Offset, TrimFailure, TrimOptions, TrimResult } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+interface FactOperations<A, E = never, RD = never, RE = never> {
+  readonly trim: (options: TrimOptions) => Effect.Effect<TrimResult, TrimFailure | E>;
+  readonly compact: <E2, R>(
+    options: Streamsy.CompactOptions<A, E2, R>,
+  ) => Effect.Effect<TrimResult, TrimFailure | EncodeFault | E | E2, RD | RE | R>;
+}
+
+interface CompactOptions<A, E2, R> extends TrimOptions {
+  readonly replace: (
+    messages: Stream.Stream<Streamsy.Stored<A>>,
+  ) => Stream.Stream<Streamsy.Stored<A> | { readonly item: A }, E2, R>;
+}
+
+interface Stored<A> {
+  readonly item: A;
+  readonly offset: Offset;
+}
+// ---cut-after---
+same<FactOperations<string, 1, 2, 3>, Streamsy.FactOperations<string, 1, 2, 3>>(true);
+same<CompactOptions<string, 1, 2>, Streamsy.CompactOptions<string, 1, 2>>(true);
+same<Stored<string>, Streamsy.Stored<string>>(true);
+```
+
+`FactOperations` holds the methods that only the handle of a declaration other than [`Streamsy.state`](#streamsystate) has, beside those of [`StreamHandle`](#streamsystreamhandle). `trim` removes the messages up to `through`. `compact` stores the messages that `replace` returns in their place. See [Trim](/docs/streams/trim).
+
+`Stored` is a message that is in the stream now. It is a class that only Streamsy can construct. `compact` copies a `Stored` value of the same call in storage, byte for byte, and writes every other value as a new message with its `item`.
 
 ## `Streamsy.StreamSingleton`
 
