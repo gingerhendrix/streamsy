@@ -4,7 +4,7 @@ import { Array, Clock, Effect, Predicate, Option } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { StreamId, type StreamConfig, type StreamRecord } from "../schema/index.ts";
-import { ZERO_OFFSET, next, isStreamsyOffset } from "../offset/index.ts";
+import { ZERO_OFFSET, next, isStreamsyOffset, startsWithHead } from "../offset/index.ts";
 import { configMatches } from "../policy/create-config-matcher.ts";
 import { computeExpiresAtMs } from "../policy/expiry-policy.ts";
 import { ForkPlanBuilder, type ForkDescriptor } from "../policy/fork-plan-builder.ts";
@@ -15,6 +15,10 @@ import { CreateResult } from "./results.ts";
 import { Operations, type Operation } from "../storage/mutation.ts";
 import { streamSpan } from "./stream-span.ts";
 import { expireIfNeeded } from "./expiry.ts";
+
+/** A fork would keep a lineage to messages that the next compact removes. */
+const compactedSource = (id: StreamId, source: StreamId) =>
+  new CreateConflict({ id, message: `Source stream is compacted: ${source}` });
 
 type WritableConfig = { -readonly [K in keyof StreamConfig]: StreamConfig[K] };
 
@@ -109,6 +113,13 @@ export const create = Effect.fnUntraced(function* (
 
     if (storage.capabilities.fork === "copy") {
       const prefix = yield* storage.messages(sourceId, { until: plan.record.lifecycle.forkOffset });
+      // Copy storage cannot check the source in the mutation. This read comes after the prefix,
+      // so a compact that commits between them is seen here.
+      const [oldest] = yield* storage.messages(sourceId, { limit: 1 });
+
+      if (oldest !== undefined && startsWithHead(oldest.offset))
+        return yield* compactedSource(id, sourceId);
+
       // The child keeps provenance for config idempotency; copy storage has no lineage edge.
       plan = Operations.Create({
         record: plan.record,
@@ -154,12 +165,15 @@ export const create = Effect.fnUntraced(function* (
       if (rejection.reason === "exists" && Option.isSome(rejection.record))
         return existingResult(rejection.record.value, options);
 
-      // A race that removes the source between planning and the mutation is the
-      // one other rejection a fork can meet. A plain create cannot meet any.
+      // A fork can also meet a source that was removed after planning, or one that was
+      // compacted. A plain create cannot meet any other rejection.
       if (options.forkedFrom !== undefined && rejection.reason === "fork-source-gone")
         return Effect.fail(
           new ForkSourceNotFound({ id, source: StreamId.make(options.forkedFrom) }),
         );
+
+      if (options.forkedFrom !== undefined && rejection.reason === "forked")
+        return Effect.fail(compactedSource(id, StreamId.make(options.forkedFrom)));
 
       return Effect.die(new Error(`Unexpected create rejection: ${rejection.reason}`));
     }),

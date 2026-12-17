@@ -31,6 +31,14 @@ export interface AppendOptions {
   readonly expectedOffset?: Offset;
 }
 
+export interface TrimOptions {
+  /**
+   * Remove the messages at or below this offset. It must be the offset of a message: a tail, a
+   * read cursor or an item offset that Streamsy returned.
+   */
+  readonly through: Offset;
+}
+
 /** Append options for a typed address. The address supplies the body and its content type. */
 export type AppendCallOptions = Omit<AppendOptions, "data" | "contentType">;
 

@@ -21,6 +21,8 @@ import { createNotifier } from "./notifier.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This Layer owns the boundary and its exact stream state.
 import { makeBoundary } from "./boundary.ts";
 import { changes } from "./changes.ts";
+import { oldestOffset, rejectReplace, replacePrefix } from "./prefix.ts";
+import { startsWithHead } from "../../offset/index.ts";
 
 interface CommitResult {
   outcome: MutationApplied;
@@ -32,7 +34,12 @@ export interface MemoryOptions {
   readonly pollIntervalMs?: number;
 }
 
-function reject(state: State, operation: Operation, index: number): MutationRejected | undefined {
+function reject(
+  state: State,
+  operation: Operation,
+  index: number,
+  chain: boolean,
+): MutationRejected | undefined {
   const id = Predicate.isTagged(operation, "Create") ? operation.record.id : operation.streamId;
   const entry = state.entries.get(id);
   const record = entry?.record;
@@ -48,14 +55,17 @@ function reject(state: State, operation: Operation, index: number): MutationReje
     if (record) return rejected("exists");
 
     if (operation.forkSource) {
-      const source = state.entries.get(operation.forkSource.id)?.record;
+      const source = state.entries.get(operation.forkSource.id);
 
       if (
         !source ||
-        source.lifecycle.softDeleted ||
-        source.currentOffset < operation.forkSource.liveAtOffset
+        source.record.lifecycle.softDeleted ||
+        source.record.currentOffset < operation.forkSource.liveAtOffset
       )
         return rejected("fork-source-gone");
+      const oldest = oldestOffset(source);
+
+      if (oldest !== undefined && startsWithHead(oldest)) return rejected("forked");
     }
 
     return undefined;
@@ -74,6 +84,12 @@ function reject(state: State, operation: Operation, index: number): MutationReje
       return rejected("expiry-mismatch");
 
     return undefined;
+  }
+
+  if (Predicate.isTagged(operation, "ReplacePrefix")) {
+    const reason = rejectReplace(entry, operation, chain && hasDependents(state, id));
+
+    return reason === undefined ? undefined : rejected(reason);
   }
 
   if (operation.expectedOffset !== undefined && operation.expectedOffset !== record.currentOffset)
@@ -124,7 +140,7 @@ export const layer = (options: MemoryOptions = {}): Layer.Layer<StorageOwner> =>
         const changed = new Set<StreamId>();
 
         for (const [index, operation] of mutation.operations.entries()) {
-          const rejection = reject(state, operation, index);
+          const rejection = reject(state, operation, index, chain);
 
           if (rejection) return rejection;
         }
@@ -174,6 +190,12 @@ export const layer = (options: MemoryOptions = {}): Layer.Layer<StorageOwner> =>
                 results.push(OperationResults.Purged({ record: copyRecord(entry.record) }));
                 purge(state, entry.record, chain, changed);
               }
+            },
+            ReplacePrefix: (replace) => {
+              const removed = replacePrefix(entry, replace);
+              results.push(
+                OperationResults.PrefixReplaced({ record: copyRecord(entry.record), removed }),
+              );
             },
           });
         }
@@ -236,7 +258,16 @@ export const layer = (options: MemoryOptions = {}): Layer.Layer<StorageOwner> =>
 
             // Report the operation ids. A purge cascade also changes soft-deleted
             // parents, but an earlier commit already reported their delete.
-            if (changed.size > 0) yield* owner.changed(ids);
+            // A replaced prefix leaves the tail as it is, so it wakes nobody.
+            const written = Array.getSomes(
+              Array.map(mutation.operations, (operation, index) =>
+                Predicate.isTagged(operation, "ReplacePrefix")
+                  ? Option.none()
+                  : Option.fromUndefinedOr(ids[index]),
+              ),
+            );
+
+            if (changed.size > 0) yield* owner.changed(written);
 
             return outcome;
           }).pipe(owner.withTransaction, Effect.uninterruptible);

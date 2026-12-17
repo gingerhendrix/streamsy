@@ -72,6 +72,9 @@ export { bind, checkStreams, type Identifiers } from "../toolkit/streamsy.ts";
 /** Offset guards shared by the HTTP read and append paths. */
 export { isStreamsyOffset, isValid as isValidOffset } from "../offset/index.ts";
 
+/** Where `ReplacePrefix` puts its head, and how storage sees an earlier one. */
+export { headOffset, isHeadEnd, isPrefixReplaced, startsWithHead } from "../offset/index.ts";
+
 /** The memory `StorageOwner` layer, without the protocol layer on top. */
 export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memory/layer.ts";
 
