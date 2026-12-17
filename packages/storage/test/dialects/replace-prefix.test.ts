@@ -6,19 +6,32 @@
  * rollback, and its locks. The storage contract covers what it stores.
  */
 import { describe, expect, test } from "vitest";
-import { Array, Context, Effect, Layer, Result, Schema, type Scope } from "effect";
+import {
+  Array,
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Result,
+  Schedule,
+  Schema,
+  type Scope,
+} from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import {
   HeadMessages,
   type HeadMessage,
   type Mutation,
+  type Offset,
+  type ReadResult,
   StorageOwner,
   type StorageOwnerApi,
   type StorageShape,
   StreamId,
   StreamsyOffset,
 } from "@streamsy/core";
-import { StreamsWriter } from "@streamsy/core/protocol";
+import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlStorage } from "@streamsy/storage";
 import { storageLayer } from "../../src/storage.ts";
 import { BunStorage } from "@streamsy/storage/bun";
@@ -268,8 +281,10 @@ const withWriters = <A, E>(
       Effect.flatMap((url) => {
         const host = Layer.build(SqlStorage.layerProtocol({ client: dialect.client(url) })).pipe(
           Effect.map((context): Connected => ({
+            reader: Context.get(context, StreamsReader),
             writer: Context.get(context, StreamsWriter),
             storage: partsOf(context).storage,
+            owner: Context.get(context, StorageOwner),
           })),
         );
 
@@ -329,6 +344,124 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql])
     );
 
     test(
+      "a trim through the tail does not block an append to the stream with the next id",
+      () =>
+        withWriters(dialect, (left, right) =>
+          Effect.gen(function* () {
+            const [a, b] = [StreamId.make("a"), StreamId.make("b")];
+            const message = { contentType, data: encode("1") };
+            // `b` holds no message, so its first one goes next to the last one of `a`.
+            yield* left.writer.create(b, { contentType });
+            yield* left.writer.create(a, { contentType });
+
+            for (let n = 0; n < 3; n++) yield* left.writer.append(a, message);
+
+            const trimmed = yield* Deferred.make<void>();
+            const proceed = yield* Deferred.make<void>();
+
+            const trim = yield* left.owner
+              .withTransaction(
+                left.writer.trim(a, { through: offsetAt(3) }).pipe(
+                  Effect.tap(() => Deferred.succeed(trimmed, undefined)),
+                  Effect.tap(() => Deferred.await(proceed)),
+                ),
+              )
+              .pipe(Effect.forkScoped);
+
+            yield* Deferred.await(trimmed);
+
+            // The trim holds its locks here. An append to `a` waits for them, and one to `b`
+            // does not. A commit cannot be interrupted, so both run in their own fibers.
+            const same = yield* Effect.forkScoped(right.writer.append(a, message));
+            const next = yield* Effect.forkScoped(right.writer.append(b, message));
+
+            const first = yield* Effect.race(
+              Effect.as(Fiber.await(next), "next"),
+              Effect.as(Effect.sleep("5 seconds"), "blocked"),
+            );
+
+            const waits = same.pollUnsafe() === undefined;
+            yield* Deferred.succeed(proceed, undefined);
+            expect(first).toBe("next");
+            expect(waits).toBe(true);
+            expect(yield* Fiber.join(trim)).toEqual({ removed: 3 });
+            yield* Fiber.join(same);
+
+            expect(yield* right.storage.messages(a, {})).toHaveLength(1);
+            expect(yield* right.storage.messages(b, {})).toHaveLength(1);
+          }),
+        ),
+      TIMEOUT_MS,
+    );
+
+    test(
+      "a reader in another pool gets every message or OffsetGone while trims commit",
+      () =>
+        withWriters(dialect, (left, right) =>
+          Effect.gen(function* () {
+            const stream = StreamId.make("trimmed");
+            yield* left.writer.create(stream, { contentType });
+            let restarts = 0;
+
+            const append = Effect.forEach(
+              Array.makeBy(150, (n) => n + 1),
+              (n) => left.writer.append(stream, { contentType, data: encode(String(n)) }),
+              { discard: true },
+            );
+
+            const trims = Effect.forEach(
+              Array.makeBy(14, (n) => (n + 1) * 10),
+              (n) =>
+                left.writer.trim(stream, { through: offsetAt(n) }).pipe(
+                  Effect.retry({
+                    while: ({ _tag: tag }) => tag === "InvalidTrimRequest",
+                    schedule: Schedule.spaced("2 millis"),
+                  }),
+                ),
+              { discard: true },
+            );
+
+            const read = Effect.gen(function* () {
+              let cursor: Offset | "-1" = "-1";
+              let last = 0;
+
+              while (last < 150) {
+                const page: Result.Result<ReadResult, { readonly _tag: string }> =
+                  yield* Effect.result(right.reader.read(stream, { offset: cursor }));
+
+                if (Result.isFailure(page)) {
+                  expect(page.failure._tag).toBe("OffsetGone");
+                  cursor = "-1";
+                  last = 0;
+                  restarts++;
+                  continue;
+                }
+
+                for (const { data } of page.success.messages) {
+                  const n = Number(new TextDecoder().decode(data));
+
+                  // From a cursor there is no gap. From the start, the first can be any.
+                  if (last > 0) expect(n).toBe(last + 1);
+                  last = n;
+                }
+
+                cursor = page.success.nextOffset;
+                yield* Effect.sleep("3 millis");
+              }
+            });
+
+            yield* Effect.all([append, trims, read, read], {
+              concurrency: "unbounded",
+              discard: true,
+            });
+            expect(yield* right.storage.messages(stream, {})).toHaveLength(10);
+            expect(restarts).toBeLessThan(150);
+          }),
+        ),
+      TIMEOUT_MS,
+    );
+
+    test(
       "a fork racing a compact of its source leaves one of them refused",
       () =>
         withWriters(dialect, (left, right) =>
@@ -358,8 +491,10 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql])
   });
 
 interface Connected {
+  readonly reader: StreamsReader["Service"];
   readonly writer: StreamsWriter["Service"];
   readonly storage: StorageShape;
+  readonly owner: StorageOwnerApi;
 }
 
 /** "ok", or the tag of the failure. */
