@@ -290,7 +290,7 @@ for (const [label, local] of [
     }),
   );
 
-  it.effect(`${label}: rescan waits for an in-flight remote page and persists zero`, () =>
+  it.effect(`${label}: rescan waits for an in-flight remote page and persists "-1"`, () =>
     Effect.gen(function* () {
       const wake = (yield* Wake).singleton;
       yield* wake.create();
@@ -326,12 +326,26 @@ for (const [label, local] of [
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(read);
       yield* Fiber.join(reset);
-      expect(yield* (yield* currentRecords).read(cursorKey("race"))).toEqual(
-        Option.some(ZERO_OFFSET),
-      );
+      expect(yield* (yield* currentRecords).read(cursorKey("race"))).toEqual(Option.some("-1"));
       expect(yield* triggers.next).toBe(true);
     }),
   );
+
+  for (const saved of ["-1", ZERO_OFFSET])
+    it.effect(`${label}: a saved remote trigger cursor of ${saved} reads from the start`, () =>
+      Effect.gen(function* () {
+        yield* (yield* Wake).singleton.create();
+        const { offset } = yield* request("one");
+        const records = yield* currentRecords;
+        const key = cursorKey(`saved-${saved}`);
+        yield* records.write(key, saved);
+        const marks = yield* currentMarks;
+        const triggers = yield* triggersOf(`saved-${saved}`, 1, [Wake], match, marks);
+        yield* triggers.readRemote;
+        expect((yield* marks.summary(`saved-${saved}`, 0)).fresh).toBe(1);
+        expect(yield* records.read(key)).toEqual(Option.some(offset));
+      }),
+    );
 
   it.effect(
     `${label}: remote pages use page cursors outside the local transaction; next reads no network`,
