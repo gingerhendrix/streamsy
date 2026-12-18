@@ -16,6 +16,8 @@ export { serve, teardown, type ServeOptions } from "./host.ts";
 
 export { routes, type RoutesOptions, type Access } from "./protocol/routes.ts";
 
+export type { SnapshotServices, SnapshotSource, StateSnapshot } from "./protocol/snapshot.ts";
+
 export type { ReadOptions } from "./protocol/read-program.ts";
 
 export { securityHeaders } from "./protocol/security-headers.ts";

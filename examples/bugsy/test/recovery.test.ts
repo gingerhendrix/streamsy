@@ -8,7 +8,7 @@ import * as Addresses from "./support/addresses.ts";
 // append (labelCounts landed, transitions not). Recovery after new input must
 // give one copy of each item and match a clean run with the same unit boundaries.
 import { expect } from "vitest";
-import { DurableState, TransportFault, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, TransportFault } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Effect } from "effect";
 import { applicationLayer, createInputs, sqliteStorage } from "../server/host.ts";
@@ -33,7 +33,7 @@ testLayer(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer), { excludeTes
               updatedAt: at,
             }),
           ],
-          { txid: ZERO_OFFSET },
+          { txid: "seed" },
         ),
       );
       yield* (yield* Events).at({ workspaceId: "live" }).append([

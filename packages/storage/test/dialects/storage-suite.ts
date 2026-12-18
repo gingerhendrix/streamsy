@@ -28,10 +28,10 @@ import {
   ProducerId,
   StorageFault,
   StreamId,
-  ZERO_OFFSET,
   type StreamRecord,
   type StorageShape,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { StorageContract } from "@streamsy/core/testing";
 import { SqlClient } from "effect/sql";
 import { migrate } from "../../src/migrations.ts";

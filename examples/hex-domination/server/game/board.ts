@@ -1,4 +1,4 @@
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Effect, Schema } from "effect";
 import { BOARD_META_KEY, BOARD_REDUCER_VERSION } from "../../src/board/board-projection.ts";
@@ -11,6 +11,9 @@ import { ProjectionStateSchema } from "../../src/board/schemas.ts";
 import { boardProjectionTxId } from "../../src/board/transaction.ts";
 import { BOARD_GENERATION, eventStreamId } from "./names.ts";
 import { BoardStream, GameEvents, type GameStreams } from "./streams.ts";
+
+/** The tail that Streamsy storage reports for a stream with no messages. */
+const EMPTY_TAIL = "0000000000000000_0000000000000000";
 
 export const BoardState = Schema.Struct({ ordinal: Schema.Int, board: ProjectionStateSchema });
 type BoardState = typeof BoardState.Type;
@@ -69,10 +72,11 @@ export const boardProjection = Projection.mapAccum({
     Effect.sync(() => {
       if (offset === undefined) throw new Error("Board projection requires local command offsets");
       const from = ranges.events?.from;
-      // A fresh binding reads from "-1". A checkpoint saved by 0.17 starts at the zero offset.
+      // A fresh binding reads from "-1". One that ran while the game had no events starts at
+      // the tail of the empty stream, as does a checkpoint saved by 0.17.
       const agrees =
         state.board.sourceThroughOffset === null
-          ? from === "-1" || from === ZERO_OFFSET
+          ? from === "-1" || from === EMPTY_TAIL
           : state.board.sourceThroughOffset === from;
       if (index === 0 && !agrees) {
         throw new Error("Board checkpoint disagrees with its canonical watermark");

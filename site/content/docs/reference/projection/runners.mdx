@@ -71,6 +71,7 @@ interface BoundState<A> {
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -181,6 +182,7 @@ interface BoundState<A> {
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -302,6 +304,7 @@ interface BoundState<A> {
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -426,6 +429,7 @@ type DecodedParams = Readonly<Record<string, unknown>>;
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -522,7 +526,7 @@ same<typeof attach<FoldDecl, Oops, Notes>, typeof Projection.attach<FoldDecl, Oo
 
 When the Layer is built, a trigger is local when `service.owner === owner.id` for the `StorageOwner` of the Layer; otherwise it is remote. Provide a remote class with a layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the layer scope. `ProjectionWakeup.attach` accepts only triggers on its own storage owner. It requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each trigger class, so a remote trigger is a compile error, and one that reaches it anyway is rejected at acquisition with a `RangeError` naming its stream.
 
-A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction; it does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest` stops only that trigger as `InvalidSource`, and invalid wake data or an invalid page cursor stops it as `DecodeFault`. Remote `TransportFault` and `StorageFault` failures are retryable pass failures; all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/attach#trigger-streams) for cursor recovery and rescan.
+A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction; it does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest` stops only that trigger as `InvalidSource`, and invalid wake data or an invalid page cursor stops it as `DecodeFault`. `OffsetGone` saves the cursor `"-1"`, logs a warning, and reads once more from the start. Remote `TransportFault` and `StorageFault` failures are retryable pass failures; all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/attach#trigger-streams) for cursor recovery and rescan.
 
 `Projection.attach` wakes a sleeping binding at its recorded deadline. Its process
 wait re-reads the wall clock at least every 30 seconds while a deadline exists,
@@ -653,6 +657,7 @@ type DecodedParams = Readonly<Record<string, unknown>>;
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -901,6 +906,7 @@ interface BoundState<A> {
 }
 type Folding = Identity & {
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state: BoundState<any>;
   readonly writePath: WritePath<unknown>;
   readonly process: (
@@ -1275,6 +1281,7 @@ type DecodedParams = Readonly<Record<string, unknown>>;
 interface Runnable extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;
@@ -1340,6 +1347,7 @@ type Readable<Inputs extends InputMap, S, Q> = Identity & {
 };
 type Folding = Identity & {
   readonly inputs: InputMap;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state: BoundState<any>;
   readonly writePath: WritePath<unknown>;
   readonly process: (
@@ -1494,7 +1502,7 @@ declare function rescan(
 same<typeof rescan, RegistryApi["rescan"]>(true);
 ```
 
-`registry.rescan(target, trigger)` takes a projection id or declaration and a frontier stream class from its `triggers` option or the stream id shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `ZERO_OFFSET` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`; a trigger not attached to that projection dies with `RangeError` naming both ids. A concurrent trigger read finishes before the reset, so the next pass rereads from zero. The cursor lives in storage and the reset survives restart in both durability modes; ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/attach#trigger-streams).
+`registry.rescan(target, trigger)` takes a projection id or declaration and a frontier stream class from its `triggers` option or the stream id shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `"-1"` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`; a trigger not attached to that projection dies with `RangeError` naming both ids. A concurrent trigger read finishes before the reset, so the next pass rereads from the start. The cursor lives in storage and the reset survives restart in both durability modes; ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/attach#trigger-streams).
 
 For example, reset a trigger by the stream id reported in `RunnerStatus.triggers`:
 

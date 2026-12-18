@@ -2,7 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { StreamBusy, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { StreamBusy, StorageFault } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import {
   CheckpointRecord,
   CheckpointStore,

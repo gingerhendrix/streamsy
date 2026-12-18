@@ -249,6 +249,69 @@ for (const constrained of [false, true]) {
       constrained,
     ));
 
+  it(`${mode}: expectedOffset "-1" appends only if nothing was ever appended`, () =>
+    check(
+      Effect.gen(function* () {
+        const writer = yield* StreamsWriter;
+        const reader = yield* StreamsReader;
+        const first = { ...appendOptions, expectedOffset: "-1" } as const;
+        yield* writer.create(id, { contentType: "text/plain" });
+        expect(
+          yield* writer.append(id, { ...first, producer: producer(0, 0), seq: "a" }),
+        ).toMatchObject({ _tag: "Appended", offset: next(ZERO_OFFSET) });
+
+        const refused = yield* Effect.flip(writer.append(id, { ...first, close: true }));
+        expect(refused).toMatchObject({
+          _tag: "OffsetMismatch",
+          expected: "-1",
+          actual: next(ZERO_OFFSET),
+        });
+        // A retry of the acknowledged write is still a duplicate, not a mismatch.
+        expect(yield* writer.append(id, { ...first, producer: producer(0, 0) })).toMatchObject({
+          _tag: "Duplicate",
+        });
+        const result = yield* reader.read(id);
+        expect(result.closed).toBe(false);
+        expect(result.messages).toHaveLength(1);
+
+        const seeded = StreamId.make("seeded");
+        yield* writer.create(seeded, { contentType: "text/plain", initialData: data });
+        expect(yield* Effect.flip(writer.append(seeded, first))).toMatchObject({
+          _tag: "OffsetMismatch",
+        });
+
+        const child = StreamId.make("child");
+        yield* writer.fork(child, id);
+        expect(yield* Effect.flip(writer.append(child, first))).toMatchObject({
+          _tag: "OffsetMismatch",
+        });
+
+        const closing = StreamId.make("closing");
+        yield* writer.create(closing, { contentType: "text/plain" });
+        expect(
+          yield* writer.append(closing, { ...first, data: new Uint8Array(), close: true }),
+        ).toMatchObject({ _tag: "Appended", closed: true, offset: ZERO_OFFSET });
+      }),
+      constrained,
+    ));
+
+  it(`${mode}: expectedOffset "now" is an invalid append`, () =>
+    check(
+      Effect.gen(function* () {
+        const writer = yield* StreamsWriter;
+        const reader = yield* StreamsReader;
+        yield* writer.create(id, { contentType: "text/plain" });
+        expect(
+          yield* Effect.flip(
+            // @ts-expect-error "now" is a read position, not an expected tail
+            writer.append(id, { ...appendOptions, expectedOffset: "now" }),
+          ),
+        ).toMatchObject({ _tag: "InvalidAppendRequest", message: "Invalid expected offset" });
+        expect((yield* reader.read(id)).messages).toHaveLength(0);
+      }),
+      constrained,
+    ));
+
   it(`${mode}: an append carries a message or it closes the stream`, () =>
     check(
       Effect.gen(function* () {
@@ -346,6 +409,47 @@ for (const constrained of [false, true]) {
           Option.some({ epoch: 1, lastSeq: 0 }),
         );
         expect((yield* control.storage.messages(id, {})).length).toBe(3);
+      }),
+      constrained,
+    ));
+
+  it(`${mode}: forkOffset "-1" makes an empty child and is stored as the zero offset`, () =>
+    check(
+      Effect.gen(function* () {
+        const writer = yield* StreamsWriter;
+        const reader = yield* StreamsReader;
+        const control = yield* StreamsTest;
+        yield* writer.create(id, {
+          contentType: "text/plain",
+          initialData: new TextEncoder().encode("abc"),
+        });
+
+        for (const [name, first, second] of [
+          ["start-first", "-1", ZERO_OFFSET],
+          ["zero-first", ZERO_OFFSET, "-1"],
+        ] as const) {
+          const child = StreamId.make(name);
+          expect(yield* writer.fork(child, id, { forkOffset: first })).toMatchObject({
+            _tag: "Created",
+            offset: ZERO_OFFSET,
+          });
+          expect((yield* reader.read(child)).messages).toEqual([]);
+
+          const record = Option.getOrThrow(yield* control.storage.record(child));
+          expect(record.lifecycle.forkOffset).toBe(ZERO_OFFSET);
+
+          // A repeat matches in either spelling, and another offset still conflicts.
+          expect((yield* writer.fork(child, id, { forkOffset: first }))._tag).toBe("Exists");
+          expect((yield* writer.fork(child, id, { forkOffset: second }))._tag).toBe("Exists");
+          expect(
+            yield* Effect.flip(writer.fork(child, id, { forkOffset: next(ZERO_OFFSET) })),
+          ).toMatchObject({ _tag: "CreateConflict", reason: "config-mismatch" });
+        }
+
+        const part = StreamId.make("part");
+        yield* writer.fork(part, id, { forkOffset: "-1", forkSubOffset: 2 });
+        const { messages } = yield* reader.read(part);
+        expect(new TextDecoder().decode(messages[0]?.data)).toBe("ab");
       }),
       constrained,
     ));

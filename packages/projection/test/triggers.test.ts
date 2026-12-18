@@ -2,15 +2,8 @@ import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Array, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  DurableState,
-  Offset,
-  StorageFault,
-  StreamId,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, Offset, StorageFault, StreamId, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";
@@ -161,7 +154,7 @@ for (const [name, host] of [
 
                 expect(yield* eventually(passed, (done) => done)).toBe(true);
                 expect(runs).toEqual(["docs"]);
-                expect(reads).toEqual([ZERO_OFFSET]);
+                expect(reads).toEqual([undefined]);
                 expect(yield* saved).toEqual(Option.some(offset));
               }),
             );
@@ -188,13 +181,55 @@ for (const [name, host] of [
             expect(
               yield* eventually(saved, (position) => Option.contains(position, offset)),
             ).toEqual(Option.some(offset));
-            expect(reads).toEqual([ZERO_OFFSET]);
+            expect(reads).toEqual([undefined]);
             expect(yield* records.read(priorKey)).toEqual(Option.some(offset));
             expect(yield* records.read(legacyKey)).toEqual(Option.some(offset));
           }),
       ),
     );
   }
+
+  layer(bound)((it) =>
+    it.effect(`${name}: a trigger starts and rescans at "-1", and a saved zero offset reads`, () =>
+      Effect.gen(function* () {
+        const wake = (yield* Wake).singleton;
+        yield* wake.create();
+        const records = yield* currentRecords;
+        const marks = yield* currentMarks;
+        const id = "start-cursor";
+        const stream = Wake.address({}).id;
+        const cursorKey = encodeKey(["streamsy.projection.trigger.v1", id, "1", stream]);
+        const attach = triggersOf(id, 1, [Wake], (at) => Option.some([at, at] as const), marks);
+
+        const triggers = yield* attach;
+        // An empty trigger stream has no work, at either start cursor.
+        yield* triggers.read;
+        expect(yield* triggers.next).toBe(false);
+        yield* triggers.rescan(stream);
+        expect(yield* records.read(cursorKey)).toEqual(Option.some("-1"));
+        expect(yield* triggers.next).toBe(false);
+
+        const { offset } = yield* request("docs");
+        expect(yield* triggers.next).toBe(true);
+        yield* triggers.read;
+        expect(yield* records.read(cursorKey)).toEqual(Option.some(offset));
+
+        yield* triggers.rescan(stream);
+        const rescanned = yield* attach;
+        expect(yield* rescanned.next).toBe(true);
+        yield* rescanned.read;
+        expect(yield* records.read(cursorKey)).toEqual(Option.some(offset));
+
+        // Versions up to 0.20 saved the zero offset before the first read.
+        yield* records.write(cursorKey, ZERO_OFFSET);
+        const upgraded = yield* attach;
+        expect(yield* upgraded.next).toBe(true);
+        yield* upgraded.read;
+        expect(yield* records.read(cursorKey)).toEqual(Option.some(offset));
+        expect(yield* upgraded.next).toBe(false);
+      }),
+    ),
+  );
 
   layer(bound)((it) =>
     it.effect(

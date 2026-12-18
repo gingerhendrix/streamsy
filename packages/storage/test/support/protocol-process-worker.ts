@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/global-console -- Executable Bun process boundary writes its JSON protocol to stdout. */
-import { Array, Clock, Effect, ManagedRuntime, Option } from "effect";
-import { Offset, ProducerId, StreamId, ZERO_OFFSET, type ProtocolError } from "@streamsy/core";
+import { Array, Clock, Effect, ManagedRuntime, Option, Schema } from "effect";
+import { InputOffset, ProducerId, StreamId, type ProtocolError } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { currentStorage } from "./owner-parts.ts";
@@ -78,7 +79,9 @@ const operation = Effect.gen(function* () {
         data: new TextEncoder().encode(argument(3, "data")),
         contentType: "text/plain",
         expectedOffset:
-          optional(4) === undefined ? undefined : Offset.make(argument(4, "expectedOffset")),
+          optional(4) === undefined
+            ? undefined
+            : yield* Schema.decodeEffect(InputOffset)(argument(4, "expectedOffset")),
         producer:
           producerId === undefined
             ? undefined

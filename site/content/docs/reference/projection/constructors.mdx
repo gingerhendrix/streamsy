@@ -31,15 +31,16 @@ The signatures use types that have no exported name, such as `Common`, `Transact
 
 Every constructor takes the fields of `Common`:
 
-| Field        | Meaning                                                                                                                                                                                                                                             |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The projection name. It is part of the checkpoint key                                                                                                                                                                                               |
-| `generation` | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                            |
-| `params`     | The param codecs, by name. Omit it or pass `{}` for a projection with no params                                                                                                                                                                     |
-| `inputs`     | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                           |
-| `frontier`   | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. See [Publish a frontier](/docs/projections/frontier) |
+| Field          | Meaning                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | The projection name. It is part of the checkpoint key                                                                                                                                                                                               |
+| `generation`   | The checkpoint generation. The default is `1`. A new generation has no checkpoint, so it reads each input from the start                                                                                                                            |
+| `params`       | The param codecs, by name. Omit it or pass `{}` for a projection with no params                                                                                                                                                                     |
+| `inputs`       | The input streams, by name: stream declarations, fixed addresses, or both                                                                                                                                                                           |
+| `onOffsetGone` | Optional. `"fail"` (default) or `"restart"`, by input name. See [Inputs behind a trim](/docs/projections/run#inputs-behind-a-trim)                                                                                                                  |
+| `frontier`     | Optional. A frontier stream class, with or without `Projection.perGeneration`, gets the accepted input offsets as frontier rows. `true` on the emit kinds appends them to the outputs instead. See [Publish a frontier](/docs/projections/frontier) |
 
-A defined `version` option throws `RangeError` at declaration time ([Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013)). A defined `commit` option throws `RangeError`: use `transaction: true`, or omit it. A defined `retry` option throws `RangeError`: it was renamed to `bindingRetry`.
+A defined `version` option throws `RangeError` at declaration time ([Upgrading from 0.13](/docs/projections/checkpoints#upgrading-from-013)). A defined `commit` option throws `RangeError`: use `transaction: true`, or omit it. A defined `retry` option throws `RangeError`: it was renamed to `bindingRetry`. `onOffsetGone` throws `RangeError` for a name that is not an input, and for a value other than `"fail"` or `"restart"`.
 
 Each stream declaration in `inputs`, `outputs`, or `frontier` must declare a subset of `params` with the same types. `Projection.perGeneration` supplies one output route parameter from the projection's `generation`. Omit that parameter from `params`. The compiler rejects a field with incompatible params. A fixed address takes no params from the projection. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs).
 
@@ -216,6 +217,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 interface TransactionOption<T, CR = never> {
@@ -309,6 +311,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -529,6 +532,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 type Within<C extends StreamRoute.ParamCodecs, I extends Inputs> = {
@@ -605,6 +609,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -919,6 +924,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 interface TransactionOption<T, CR = never> {
@@ -1012,6 +1018,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -1202,6 +1209,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 interface TransactionOption<T, CR = never> {
@@ -1307,6 +1315,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -1503,6 +1512,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 interface TransactionOption<T, CR = never> {
@@ -1608,6 +1618,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -1867,6 +1878,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;
@@ -2119,6 +2131,7 @@ interface Common<
   readonly generation?: number;
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
+  readonly onOffsetGone?: { readonly [Name in keyof NoInfer<I>]?: "fail" | "restart" };
   readonly frontier?: W & OneOutputWithin<C, W>;
 }
 interface TransactionOption<T, CR = never> {
@@ -2261,6 +2274,7 @@ interface Executable<
 > extends Identity {
   readonly [GenerationOutputs]?: ReadonlyMap<string, { readonly shared: boolean }>;
   readonly inputs: I;
+  readonly onOffsetGone?: Readonly<Record<string, "fail" | "restart" | undefined>> | undefined;
   readonly state?: BoundState<S>;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, OR>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, OR>;

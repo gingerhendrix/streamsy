@@ -1,5 +1,5 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Array, Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -51,7 +51,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.projects), (row) =>
         DurableState.upsert("project", row),
       ),
-      { txid: ZERO_OFFSET },
+      { txid: "seed" },
     ),
   );
   yield* (yield* Users).at({ workspaceId: "acme" }).append(
@@ -60,7 +60,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.users), (row) =>
         DurableState.upsert("user", row),
       ),
-      { txid: ZERO_OFFSET },
+      { txid: "seed" },
     ),
   );
   yield* (yield* Labels).at({ workspaceId: "acme" }).append(
@@ -69,7 +69,7 @@ const produce = Effect.gen(function* () {
       Array.map(yield* nonEmpty(recording.catalog.labels), (row) =>
         DurableState.upsert("label", row),
       ),
-      { txid: ZERO_OFFSET },
+      { txid: "seed" },
     ),
   );
   yield* Projection.run(issueRows.at({ workspaceId: "acme" }));

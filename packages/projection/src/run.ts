@@ -24,7 +24,7 @@ import {
   type CheckpointRecord,
   type Identity,
 } from "./checkpoint-store.ts";
-import type { InputOffset } from "@streamsy/core";
+import type { InputOffset, Offset } from "@streamsy/core";
 import { HandlerFailed, type Pending } from "./write/model.ts";
 import {
   withState as settled,
@@ -55,6 +55,10 @@ import {
   ProjectionParamsAttribute,
 } from "@streamsy/core/internal";
 import { GenerationOutputs } from "./per-generation.ts";
+
+/** The part of a pin that only `reproduce` reads: the trim point of a range from "-1". */
+const pinHorizon = (from: InputOffset, horizon: Offset | undefined) =>
+  from === START && horizon !== undefined ? { horizon } : {};
 
 /** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
 export interface PassResult<Inputs extends InputMap = InputMap> {
@@ -105,13 +109,19 @@ export interface UnitRanges {
 /**
  * Internal: the ranges of a unit read as `slices`, and the inputs that a first read moved off
  * `"-1"` with no messages. Those adopted starts form no range, so the unit, its key, a pin and a
- * frontier row see no movement. `run` and `current` select the ranges of a read the same way.
+ * frontier row see no movement. An input that restarted after a trim does form one, also with no
+ * messages left: the handler must learn of it. `run` and `current` select the ranges of a read
+ * the same way.
  */
 export const unitRanges = (
   slices: Record<string, Slice<unknown>>,
   counts: Record<string, number>,
+  restarted: ReadonlySet<string>,
 ): UnitRanges => {
-  const adopted = adoptedStarts(slices, counts);
+  const adopted = Record.filter(
+    adoptedStarts(slices, counts),
+    (_range, name) => !restarted.has(name),
+  );
 
   return {
     adopted,
@@ -207,6 +217,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     });
   let batch: Slices<Inputs>;
   let counts: Record<string, number>;
+  let horizons: Record<string, Offset | undefined>;
   let count = 0;
   let due = pending?.due;
   let dueOnly = pending !== undefined && due !== undefined && Record.isEmptyRecord(pending.ranges);
@@ -223,6 +234,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
 
   if (pending !== undefined) {
     counts = Record.map(pending.ranges, (range) => range.count);
+    horizons = Record.map(pending.ranges, (range) => range.horizon);
     const slices: Record<string, Slice<unknown>> = {};
 
     for (const [name, address] of inputEntries(projection.inputs)) {
@@ -249,23 +261,27 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
       projection.inputs,
       before.record.inputs,
       Option.isSome(before.loaded.record),
+      projection.onOffsetGone,
     );
 
     batch = read.slices;
     count = read.items;
     counts = read.counts;
+    horizons = read.horizons;
 
-    const terminal = Array.some(
+    // Whether the read is a unit even if it found no messages.
+    const settles = Array.some(
       Record.toEntries<string, Slice<unknown>>(batch),
       ([name, slice]) =>
+        read.restarted.has(name) ||
         slice.gone === true ||
         (slice.closed && slice.upToDate && !closeRecorded(before.record, name)),
     );
 
     const empty = Record.isEmptyRecord(counts);
-    ({ adopted, ranges: readRanges } = unitRanges(batch, counts));
+    ({ adopted, ranges: readRanges } = unitRanges(batch, counts, read.restarted));
 
-    if (empty && !terminal && (due === undefined || !allowEmptyDue))
+    if (empty && !settles && (due === undefined || !allowEmptyDue))
       return {
         status: Array.every(Record.values<string, Slice<unknown>>(batch), (slice) => slice.closed)
           ? "source-closed"
@@ -277,7 +293,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
         wakeAt: Option.fromUndefinedOr(before.record.wakeAt),
       };
 
-    dueOnly = empty && !terminal;
+    dueOnly = empty && !settles;
 
     if (dueOnly) {
       // Closed inputs have already contributed their terminal ranges. A wake alone
@@ -295,7 +311,13 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     (slice) => slice.gone === true,
   );
 
-  const ranges = pending?.ranges ?? (dueOnly ? {} : readRanges);
+  // The handler sees these ranges, so the pin's own `horizon` stays out of them.
+  const ranges: Record<string, Range> =
+    pending === undefined
+      ? dueOnly
+        ? {}
+        : readRanges
+      : Record.map(pending.ranges, ({ horizon: _horizon, ...range }) => range);
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
@@ -424,6 +446,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
         {
           ...range,
           count: Option.getOrElse(Record.get(counts, name), () => 0),
+          ...pinHorizon(range.from, Option.getOrUndefined(Record.get(horizons, name))),
           closed: batch[name]?.closed ?? false,
           upToDate: batch[name]?.upToDate ?? false,
         },

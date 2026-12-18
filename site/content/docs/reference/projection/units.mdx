@@ -89,15 +89,15 @@ A `Slice` holds the items of an input in a unit, and the read position around th
 
 For local storage inputs, `offsets` has one storage offset for each decoded item, in the same order. A read from an item offset resumes just after that item. If the stored page ends with skipped State changes, `nextOffset` advances past the last decoded item. A State slice can advance even with an empty `items` array. HTTP pages with stored messages leave `offsets` undefined because the protocol supplies page boundaries only.
 
-| Field        | Meaning                                                                                      |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| `from`       | The `InputOffset` that the read started after (`"-1"` before the binding has read the input) |
-| `items`      | The decoded items, in stream order                                                           |
-| `offsets`    | One storage `Offset` per decoded item when available                                         |
-| `nextOffset` | The `InputOffset` at the end of the stored page. The checkpoint moves the input to it        |
-| `upToDate`   | `true` when the read reached the tail of the input                                           |
-| `closed`     | `true` when the input is closed                                                              |
-| `gone`       | `true` when the input was removed or expired. The runner then forgets the binding            |
+| Field        | Meaning                                                                                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`       | The `InputOffset` that the read started after (`"-1"` before the binding has read the input, and after a [restart](/docs/projections/run#inputs-behind-a-trim)) |
+| `items`      | The decoded items, in stream order                                                                                                                              |
+| `offsets`    | One storage `Offset` per decoded item when available                                                                                                            |
+| `nextOffset` | The `InputOffset` at the end of the stored page. The checkpoint moves the input to it                                                                           |
+| `upToDate`   | `true` when the read reached the tail of the input                                                                                                              |
+| `closed`     | `true` when the input is closed                                                                                                                                 |
+| `gone`       | `true` when the input was removed or expired. The runner then forgets the binding                                                                               |
 
 A closed input with no new items still makes one unit, with `closed` on its slice. The checkpoint records the close, so the next pass does not repeat the empty unit. A removed input with a checkpoint makes one final unit with `gone`. When an input is missing and has no checkpoint, the pass fails with reason `InputNotFound`.
 

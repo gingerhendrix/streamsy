@@ -142,7 +142,7 @@ const mutate = <A, E>(
 ```ts title="server/streams.ts"
 export const workspaceEvents = (
   workspaceId: string,
-  sourceOffset: Offset,
+  sourceOffset: InputOffset,
   changes: Array.NonEmptyReadonlyArray<WorkspaceChange>,
 ) => DurableState.changes(Workspaces, changes, { txid: sourceOffset });
 ```

@@ -13,14 +13,8 @@ import {
   Schema,
   Stream,
 } from "effect";
-import {
-  DurableState,
-  Offset,
-  StorageFault,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, Offset, StorageFault, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { Projection, ProjectionWakeup } from "@streamsy/projection";
 import { AlarmSlot } from "../../cloudflare/src/alarm.ts";

@@ -16,7 +16,7 @@ export function parseHeaders(request: { readonly headers: Headers }):
       contentType: string | null;
       seq?: string;
       wantClose: boolean;
-      expectedOffset?: StreamsyOffset;
+      expectedOffset?: "-1" | StreamsyOffset;
       producerHeaders: ProducerHeaderResult;
     }
   | { ok: false; response: Response } {
@@ -24,10 +24,10 @@ export function parseHeaders(request: { readonly headers: Headers }):
 
   if (producerHeaders.kind === "invalid")
     return { ok: false, response: responses.badRequest("Invalid producer headers") };
-  // Streamsy extension: optimistic-concurrency precondition.
+  // Streamsy extension: optimistic-concurrency precondition. `-1` expects that nothing was appended.
   const expectedOffset = request.headers.get("stream-expected-offset") ?? undefined;
 
-  if (expectedOffset !== undefined && !isStreamsyOffset(expectedOffset))
+  if (expectedOffset !== undefined && expectedOffset !== "-1" && !isStreamsyOffset(expectedOffset))
     return { ok: false, response: responses.badRequest("Invalid expected offset") };
 
   return {

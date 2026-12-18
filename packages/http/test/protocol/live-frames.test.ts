@@ -107,6 +107,11 @@ describe("live close codes", () => {
   it("maps read statuses to close codes", () => {
     expect(closeCodeForStatus(404)).toBe(LiveCloseCode.NotFound);
     expect(closeCodeForStatus(410)).toBe(LiveCloseCode.Gone);
+    expect(closeCodeForStatus(410, new Headers())).toBe(LiveCloseCode.Gone);
+    // The stream is there, and the socket is behind a trim.
+    expect(closeCodeForStatus(410, new Headers({ "stream-earliest-offset": "a" }))).toBe(
+      LiveCloseCode.CatchUpRequired,
+    );
     expect(closeCodeForStatus(500)).toBe(LiveCloseCode.InternalError);
     expect(closeCodeForStatus(401)).toBe(LiveCloseCode.InternalError);
   });
@@ -162,7 +167,7 @@ describe("live=websocket on a plain HTTP read", () => {
             id,
             new URL(`http://x/plain?${query}`),
             new Headers(),
-            "no-store",
+            "private",
           );
 
           return response.status;

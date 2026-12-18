@@ -147,7 +147,7 @@ Both `Frontier.follow` and `Frontier.await` fail with the errors of `follow` plu
 ## Limits
 
 - **Readable Streamsy sources only for `Frontier.follow`:** Each `Dirty` item instructs your code to read `stream` from `from`, so `stream` must identify a readable Streamsy stream. Frontiers recording non-stream sources (such as a Postgres CDC replication slot and LSN) have no Streamsy stream behind them: wait on them with `Frontier.await` or read their rows directly.
-- **Monotonic source offsets only:** `Frontier.follow` compares each row's `offset` against the saved cursor. Never recreate a removed or expired source stream under the same ID, because its offsets reset to `ZERO_OFFSET` and consumers with saved cursors will skip the new items.
+- **Monotonic source offsets only:** `Frontier.follow` compares each row's `offset` against the saved cursor. Never recreate a removed or expired source stream under the same ID, because its offsets start over and consumers with saved cursors will skip the new items.
 
 ## Raw clients
 

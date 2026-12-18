@@ -320,7 +320,7 @@ A `Loaded` is the result of `load`: the stored record, or `None`, and its token.
 // ---cut-start---
 import type * as Real from "@streamsy/projection";
 import type * as Checkpoint from "@streamsy/projection/checkpoint";
-import type { InputOffset } from "@streamsy/core";
+import type { InputOffset, Offset } from "@streamsy/core";
 import { same, type Flat } from "./reference-check.ts";
 // ---cut-end---
 interface CheckpointRecord {
@@ -332,6 +332,7 @@ interface CheckpointRecord {
         readonly from: InputOffset;
         readonly nextOffset: InputOffset;
         readonly count: number;
+        readonly horizon?: Offset;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -367,6 +368,7 @@ interface EncodedCheckpointRecord {
         readonly from: string;
         readonly nextOffset: string;
         readonly count: number;
+        readonly horizon?: string;
         readonly upToDate?: boolean;
         readonly closed?: boolean;
         readonly gone?: true;
@@ -411,6 +413,8 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 | `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                     |
 | `state`    | The state as JSON                                                                                                                             |
 | `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
+
+`horizon` of a pending range that starts at `"-1"` is the trim point that a [trim](/docs/streams/trim) or [compact](/docs/streams/compact) had left in the input, when there was one. A read from `"-1"` never fails, so a retry fails when it finds another trim point. A range that starts at an offset needs no field: its retry fails with `OffsetGone` after a trim or compact that reached it. The fault is `RangeUnreproducible`. A pin without `horizon` still loads, and it is not part of the unit key.
 
 `pending.quiet` holds the handler-visible slice (`from`, `nextOffset`, `upToDate`) of each input that has no range in the pinned unit, so a retry shows that input as the first attempt did. It is not part of the unit key.
 

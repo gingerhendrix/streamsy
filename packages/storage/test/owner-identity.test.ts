@@ -1,6 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { it, live } from "@effect/vitest";
-import { StreamId, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
+import { StreamId, type Mutation, StorageOwner } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { SqlStorage } from "@streamsy/storage";
 import { BunStorage } from "@streamsy/storage/bun";
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, PubSub } from "effect";

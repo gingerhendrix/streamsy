@@ -4,7 +4,7 @@ import { StreamsReader } from "@streamsy/core/protocol";
 import type { StreamId } from "@streamsy/core";
 import { read as readProtocol } from "./read.ts";
 import { requestUrl } from "./route.ts";
-import { cacheControlForVisibility, fromWeb } from "./responses.ts";
+import { fromWeb } from "./responses.ts";
 import { securityHeaders } from "./security-headers.ts";
 
 export interface ReadOptions {
@@ -56,7 +56,7 @@ export function read(id: StreamId, options: ReadOptions = {}) {
       id,
       url,
       new Headers(request.headers),
-      cacheControlForVisibility(options.cacheVisibility ?? "private"),
+      options.cacheVisibility ?? "private",
       options.sseDeadlineMs,
     );
 

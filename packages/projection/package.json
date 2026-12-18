@@ -39,7 +39,7 @@
     "build": "tsdown src/index.ts src/checkpoint.ts src/internal.ts --format esm --dts --out-dir dist --clean --deps.never-bundle effect --deps.never-bundle @streamsy/core",
     "typecheck": "tsc --noEmit",
     "test:unit": "bun --bun vitest run --dir test",
-    "test:dialects": "bun --bun vitest run test/sql-dialects.test.ts"
+    "test:dialects": "bun --bun vitest run test/sql-dialects.test.ts test/compact.test.ts test/trim.test.ts"
   },
   "dependencies": {
     "@streamsy/core": "workspace:^"

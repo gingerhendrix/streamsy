@@ -137,8 +137,13 @@ A frontier row `{ stream, offset, closed? }` records how far a State stream refl
 
 Set [`frontier: true`](/docs/projections/outputs#frontier-rows) on a projection to publish frontier rows alongside its State output. Readers that track progress declare the frontier collection, while other readers keep their existing declarations and skip those rows automatically.
 
+## Keep a stream small
+
+[`compact`](/docs/streams/compact) replaces the messages up to an offset with a snapshot of the rows at that offset. Run it on a schedule when a stream gets many changes to the same rows. A State handle has no [`trim`](/docs/streams/trim), because a trim can lose rows.
+
 ## Next steps
 
+- [Compact](/docs/streams/compact): Remove old messages and keep the rows.
 - [Frontier streams](/docs/streams/frontier): Dedicated frontier-only State streams for watching families of streams.
 - [State routes](/docs/servers/http#state-routes): Serve a Durable State stream read-only to browser clients.
 - [Projections](/docs/projections/outputs#state-outputs) and [Views](/docs/views): Derive Durable State streams automatically from fact or state streams.

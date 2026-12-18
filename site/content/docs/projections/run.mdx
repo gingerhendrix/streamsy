@@ -172,10 +172,50 @@ When a previously checkpointed input is removed and a head read returns `StreamN
 Three cases still fail with a `ProjectionFault`:
 
 - An input that does not exist and has no checkpoint fails with `InputNotFound`, whose `stream` field names the stream to create.
-- Missing history on an input that still exists fails with `HistoryUnavailable`.
+- Missing history on an input that still exists fails with `HistoryUnavailable` and keeps the checkpoint. That includes a read behind a trim, unless the input [restarts](#inputs-behind-a-trim).
+- A pinned unit whose input messages a [trim](/docs/streams/trim) or a [compact](/docs/streams/compact#what-readers-see) removed before settlement fails with `RangeUnreproducible`. A unit that starts at an offset finds it through `OffsetGone`. A unit that starts at `"-1"` finds it through the trim point that the pin keeps, which an input over `RemoteStreams` does not carry, so the retry cannot always find the compact there. Let pending units settle before you compact their input.
 - A pinned unit whose input is removed before settlement fails with `RangeUnreproducible` without running the gone unit. Retain input history until pending work settles, or call `Projection.forget(bound)` and raise `generation` to replay into fresh outputs ([Forget](/docs/projections/checkpoints#forget)).
 
 `Projection.follow` terminates once every input is closed and read. Detecting a later removal requires an attached runner or another `Projection.run` call.
+
+## Inputs behind a trim
+
+A [trim](/docs/streams/trim) or a [compact](/docs/streams/compact), also of a State stream, can remove messages that a projection has not read yet. The `onOffsetGone` field of a declaration says what to do, for each input by name:
+
+```ts
+// @filename: streams.ts
+export * from "./shop-streams.ts";
+// @filename: index.ts
+// ---cut---
+import { Projection } from "@streamsy/projection";
+import { Effect } from "effect";
+import { Orders } from "./streams.ts";
+
+const notify = Projection.process({
+  id: "notify",
+  inputs: { orders: Orders },
+  onOffsetGone: { orders: "restart" },
+  process: ({ orders }, unit) =>
+    Effect.gen(function* () {
+      if (orders.from === "-1") yield* Effect.log("First unit, or a new start after a trim");
+      yield* Effect.log(`${unit.idempotencyKey}: ${orders.items.length} orders`);
+    }),
+});
+```
+
+| Value              | What the binding does when its position is behind the trim                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `"fail"` (default) | Stops with a `ProjectionFault` and reason `HistoryUnavailable`. The checkpoint stays                               |
+| `"restart"`        | Reads the input from `"-1"` again. The next unit has the messages that are left, and `from` of its slice is `"-1"` |
+
+Use `"restart"` when the messages that are left are enough, such as for the latest weather reports. Keep the default when each message counts, such as for a ledger.
+
+- **The state stays.** A fold continues from its saved state. Messages that it already read can come again, so `"restart"` suits a handler that can take a message twice.
+- **How to see a restart:** In a batch handler, read `from` of the slice. In an entry handler, read `unit.ranges`. `from` is also `"-1"` on the first unit of the binding.
+- **No messages left:** The restart is still one unit, with an empty slice. An entry handler gets no entries.
+- **Other inputs:** They continue from their own positions.
+
+An input on a State stream keeps the default `"fail"` too. Set `"restart"` for a handler that keeps rows: the slice from `"-1"` starts with the `reset` of the stored snapshot. A [`StateTable`](/docs/projections/state-table-operations) and its runner start again by themselves. `Projection.frontier` and `View.circuit` have no `onOffsetGone`, and stop. An input name that the declaration does not have, or another value, throws a `RangeError` at declaration time.
 
 ## Next steps
 

@@ -20,6 +20,7 @@ import type {
   OffsetMismatch,
   ReadFailure,
   RemoveFailure,
+  TrimFailure,
 } from "@streamsy/core";
 import type { Effect, Function, Schedule, Stream } from "effect";
 ```
@@ -213,13 +214,15 @@ import type * as Core from "@streamsy/core";
 import type {
   DecodeFault,
   InvalidReadRequest,
+  OffsetGone,
   StreamGone,
   StreamNotFound,
   StreamsFault,
 } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadFailure = StreamNotFound | StreamGone | InvalidReadRequest | StreamsFault | DecodeFault;
+type ReadFailure =
+  StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone | StreamsFault | DecodeFault;
 // ---cut-after---
 same<ReadFailure, Core.ReadFailure>(true);
 ```
@@ -321,3 +324,18 @@ same<RemoveFailure, Core.RemoveFailure>(true);
 ```
 
 `remove` fails with `RemoveFailure`.
+
+### `TrimFailure`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { StreamsFault, TrimError } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type TrimFailure = TrimError | StreamsFault;
+// ---cut-after---
+same<TrimFailure, Core.TrimFailure>(true);
+```
+
+`trim` and `compact` fail with `TrimFailure`. The `compact` of a JSON or bytes handle adds `EncodeFault` and the errors of `replace`.

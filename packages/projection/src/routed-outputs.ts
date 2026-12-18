@@ -1,6 +1,6 @@
 import { Array, Context, Effect, Option, Predicate, Record, Semaphore } from "effect";
-import { InvalidStreamParams, ZERO_OFFSET, type Streamsy } from "@streamsy/core";
-import { bindDeclaration, CurrentOwner, resolveParams } from "@streamsy/core/internal";
+import { InvalidStreamParams, type Streamsy } from "@streamsy/core";
+import { bindDeclaration, CurrentOwner, resolveParams, ZERO_OFFSET } from "@streamsy/core/internal";
 import {
   recordKey,
   type CheckpointStoreApi,

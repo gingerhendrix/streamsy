@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-misused-spread -- StreamRecord is a Schema.Struct plain data record. */
 /* oxlint-disable effecttsgo/async-function -- Bun owns the database fixtures. */
 import { describe, expect, test } from "vitest";
 import { Array, Context, Effect, Layer, Option, type Scope } from "effect";
@@ -12,6 +13,8 @@ import {
 import { storageLayer } from "../../src/storage.ts";
 import { dialectClient, freshDatabase, sqlDialects, type SqlDialect } from "./support.ts";
 import { partsOf } from "../support/owner-parts.ts";
+
+const offsetAt = (n: number) => StreamsyOffset.make(`000000000000000${n}_0000000000000000`);
 
 /** Run `use` against a new database, dropped afterwards. */
 const withFreshDatabase = <A, E>(
@@ -58,7 +61,7 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
       );
 
       expect(result).toEqual({
-        versions: dialect.name === "mysql" ? [1, 2, 3, 4] : [1, 2, 3],
+        versions: dialect.name === "mysql" ? [1, 2, 3, 4, 5] : [1, 2, 3, 4],
         tables: [
           "streamsy_messages",
           "streamsy_owner_records",
@@ -120,10 +123,101 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
             stopped: false,
             failure: Option.none(),
           },
-          versions: dialect.name === "mysql" ? [1, 2, 3, 4] : [1, 2, 3],
+          versions: dialect.name === "mysql" ? [1, 2, 3, 4, 5] : [1, 2, 3, 4],
         });
       }
       // MySQL builds six fresh databases here. On a CI runner that takes about 5 s.
+    }, 30_000);
+
+    test("adds the trim point to a database with data, also after a partial MySQL run", async () => {
+      if (url === undefined) return;
+      const last = dialect.name === "mysql" ? 5 : 4;
+      const id = StreamId.make("kept");
+
+      // MySQL commits the ALTER by itself, so a crash can leave it without its version row.
+      for (const partial of dialect.name === "mysql" ? [false, true] : [false])
+        await Effect.runPromise(
+          withFreshDatabase(dialect, url, (fresh) =>
+            Effect.gen(function* () {
+              const sql = Context.get(
+                yield* Layer.build(dialectClient(dialect, fresh)),
+                SqlClient.SqlClient,
+              );
+
+              yield* sql.unsafe(STORAGE_VERSION_TABLE_DDL[dialect.name]);
+
+              for (const [index, migration] of STORAGE_MIGRATIONS.slice(0, last - 1).entries()) {
+                for (const statement of migration[dialect.name]) yield* sql.unsafe(statement);
+                yield* sql`INSERT INTO ${sql(STORAGE_VERSION_TABLE)} (version, applied_at_ms) VALUES (${index + 1}, 1)`;
+              }
+
+              yield* sql`INSERT INTO streamsy_streams ${sql.insert({
+                stream_id: id,
+                content_type: "text/plain",
+                created_at: 5,
+                current_offset: offsetAt(2),
+                closed: 1,
+                soft_deleted: 0,
+              })}`;
+
+              for (const n of [1, 2])
+                yield* sql`INSERT INTO streamsy_messages ${sql.insert({
+                  stream_id: id,
+                  msg_offset: offsetAt(n),
+                  timestamp: n,
+                  data: bytes(`message ${n}`),
+                })}`;
+
+              if (partial)
+                for (const statement of STORAGE_MIGRATIONS[last - 1]![dialect.name])
+                  yield* sql.unsafe(statement);
+
+              const { storage } = partsOf(
+                yield* Layer.build(
+                  storageLayer().pipe(Layer.provideMerge(dialectClient(dialect, fresh))),
+                ),
+              );
+
+              const before = Option.getOrThrow(yield* storage.record(id));
+              expect(before).toEqual({
+                id,
+                config: { contentType: "text/plain", createdAt: 5 },
+                lifecycle: { closed: true, softDeleted: false },
+                currentOffset: offsetAt(2),
+              });
+              yield* storage.mutate({
+                operations: [
+                  {
+                    _tag: "ReplacePrefix",
+                    streamId: id,
+                    through: offsetAt(1),
+                    expectedCreatedAt: 5,
+                    head: [],
+                  },
+                ],
+              });
+              expect(yield* storage.record(id)).toEqual(
+                Option.some({
+                  ...before,
+                  horizon: StreamsyOffset.make("0000000000000000_0000000000000001"),
+                }),
+              );
+              expect(
+                Array.map(yield* storage.messages(id, {}), ({ data }) =>
+                  new TextDecoder().decode(data),
+                ),
+              ).toEqual(["message 2"]);
+
+              const versions = yield* sql<{
+                readonly version: unknown;
+              }>`SELECT version FROM ${sql(STORAGE_VERSION_TABLE)} ORDER BY version`;
+
+              expect(Array.map(versions, ({ version }) => Number(version))).toEqual(
+                Array.range(1, last),
+              );
+            }),
+          ),
+        );
     }, 30_000);
 
     test("creates, appends and reads through the storage layer", async () => {
@@ -226,7 +320,7 @@ describe.skipIf(mysqlUrl === undefined)("mysql storage schema version 4", () => 
               readonly version: unknown;
             }>`SELECT version FROM streamsy_schema ORDER BY version`;
 
-            expect(Array.map(versions, ({ version }) => Number(version))).toEqual([1, 2, 3, 4]);
+            expect(Array.map(versions, ({ version }) => Number(version))).toEqual([1, 2, 3, 4, 5]);
 
             const columns =
               yield* sql`SELECT table_name AS table_name, column_name AS column_name FROM information_schema.columns

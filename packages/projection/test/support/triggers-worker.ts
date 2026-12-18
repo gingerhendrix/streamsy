@@ -6,14 +6,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import {
-  DurableState,
-  Offset,
-  StorageFault,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, Offset, StorageFault, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { CheckpointStore, Projection, ProjectionWakeup } from "@streamsy/projection";
 import { StreamsyObject } from "@streamsy/cloudflare";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";

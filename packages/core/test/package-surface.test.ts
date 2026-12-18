@@ -20,7 +20,7 @@ test("public root exposes fault schemas, guards and result matchers", () => {
   expect(
     Root.CreateResult.$is("Exists")(
       Root.CreateResult.Exists({
-        offset: Root.ZERO_OFFSET,
+        offset: Internal.ZERO_OFFSET,
         contentType: "application/json",
         closed: false,
       }),
@@ -28,7 +28,7 @@ test("public root exposes fault schemas, guards and result matchers", () => {
   ).toBe(true);
   expect(
     Root.AppendResult.$is("Appended")(
-      Root.AppendResult.Appended({ offset: Root.ZERO_OFFSET, closed: false }),
+      Root.AppendResult.Appended({ offset: Internal.ZERO_OFFSET, closed: false }),
     ),
   ).toBe(true);
 });
@@ -64,6 +64,12 @@ test("offset ordering is Offset.compare, not a bare root export", () => {
   expect(Record.keys(Root)).toContain("InputOffset");
   expect(Root.Offset.compare("1", "2")).toBe(-1);
   expect(Root.Offset.is("1")).toBe(true);
+});
+
+test('ZERO_OFFSET is an internal export only: callers use "-1"', () => {
+  expect(Record.keys(Root)).not.toContain("ZERO_OFFSET");
+  expect(Record.keys(Protocol)).not.toContain("ZERO_OFFSET");
+  expect(Record.keys(Internal)).toContain("ZERO_OFFSET");
 });
 
 test("read offset helpers are internal exports only", () => {

@@ -1,4 +1,4 @@
-import { Offset } from "@streamsy/core";
+import { InputOffset } from "@streamsy/core";
 import { Schema } from "effect";
 import { defineMessageUnion } from "foldkit/message";
 import { Intent, Stamp } from "./domain/intent.ts";
@@ -6,7 +6,7 @@ import { Counts } from "./workspace-views.ts";
 import { Rows, StatusFilter } from "./domain/workspace.ts";
 
 export const Message = defineMessageUnion({
-  ReceivedViews: { rows: Rows, counts: Counts, offset: Offset, caughtUp: Schema.Boolean },
+  ReceivedViews: { rows: Rows, counts: Counts, offset: InputOffset, caughtUp: Schema.Boolean },
   ChangedConnection: { isOnline: Schema.Boolean },
   FailedReadWorkspace: { error: Schema.String },
 

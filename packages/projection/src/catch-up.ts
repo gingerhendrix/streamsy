@@ -115,6 +115,7 @@ const unreadBehind = Effect.fn("Projection.catchUp.unread")(function* <R>(
           reason: inputNotFound(address.id, cause),
         }),
       StreamGone: (cause) => historyUnavailable(name, `Input stream ${address.id} is gone`, cause),
+      OffsetGone: (cause) => historyUnavailable(name, cause.message, cause),
       StorageFault: storageFailure,
       TransportFault: storageFailure,
     }),

@@ -1,7 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
-import { type Offset, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { type Offset, Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection } from "@streamsy/projection";
 import { TestClock } from "effect/testing";

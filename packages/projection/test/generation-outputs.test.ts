@@ -1,7 +1,8 @@
 import { layer } from "@effect/vitest";
 import { expect, test } from "vitest";
 import { Effect, Fiber, Option, Schema, Stream } from "effect";
-import { DurableState, Streamsy, Frontier, ZERO_OFFSET, StorageFault } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier, StorageFault } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import {
   CheckpointStore,
   Projection,

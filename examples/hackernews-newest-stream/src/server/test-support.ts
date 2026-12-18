@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/async-function -- Bun tests own the ManagedRuntime lifetime. */
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import type { CheckpointStore } from "@streamsy/projection";
 import { type Array, Effect, Layer, ManagedRuntime, Stream } from "effect";
 import type { HnStory } from "../state-schema.ts";
@@ -27,9 +27,7 @@ export async function demoHarness(readLimit = 1000) {
     ) =>
       runtime.runPromise(
         Effect.flatMap(HackerNewsStories, (stories) =>
-          stories.singleton.append(
-            DurableState.changes(storiesAddress, changes, { txid: ZERO_OFFSET }),
-          ),
+          stories.singleton.append(DurableState.changes(storiesAddress, changes, { txid: "test" })),
         ),
       ),
     read: () =>

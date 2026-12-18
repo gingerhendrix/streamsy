@@ -1,5 +1,5 @@
 import { Record as EffectRecord, Schema } from "effect";
-import { Offset, StreamId } from "../schema/index.ts";
+import { InputOffset, Offset, StreamId } from "../schema/index.ts";
 
 /** Protocol rejections. Optional create reasons reflect the public HTTP wire's loss of detail. */
 export class StreamNotFound extends Schema.TaggedError<StreamNotFound>()("StreamNotFound", {
@@ -27,7 +27,8 @@ export class StreamClosed extends Schema.TaggedError<StreamClosed>()("StreamClos
 
 export class OffsetMismatch extends Schema.TaggedError<OffsetMismatch>()("OffsetMismatch", {
   id: StreamId,
-  expected: Offset,
+  /** The `expectedOffset` that the caller sent. `"-1"` expects that nothing was ever appended. */
+  expected: InputOffset,
   actual: Offset,
 }) {
   override get message(): string {
@@ -141,7 +142,25 @@ export class InvalidReadRequest extends Schema.TaggedError<InvalidReadRequest>()
   },
 ) {}
 
-export type ReadError = StreamNotFound | StreamGone | InvalidReadRequest;
+/**
+ * The stream still exists, but it no longer has all the messages after `offset`, because a trim
+ * or a compact removed some. A compact of a State stream causes it too (`REF-sg4su2`). A read
+ * from `"-1"` gets the head of the last trim or compact and then the newer messages. A retry at
+ * the same offset fails again.
+ */
+export class OffsetGone extends Schema.TaggedError<OffsetGone>()("OffsetGone", {
+  id: StreamId,
+  /** The offset that the caller sent. */
+  offset: Offset,
+  /** The trim point. Read from "-1" to start again. */
+  earliest: Offset,
+}) {
+  override get message(): string {
+    return `Stream ${this.id} no longer has the messages after ${this.offset}; the earliest offset to read from is ${this.earliest}`;
+  }
+}
+
+export type ReadError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone;
 
 export type ReadNextError = ReadError | NotSupported;
 
@@ -192,6 +211,23 @@ type MaySet<O, K extends PropertyKey> = O extends unknown
     : false
   : never;
 
+/**
+ * `through` is not a message offset of this stream, a State snapshot is open at `through`,
+ * a message at or below it does not decode, or the stream has a fork or is one.
+ */
+export class InvalidTrimRequest extends Schema.TaggedError<InvalidTrimRequest>()(
+  "InvalidTrimRequest",
+  { id: StreamId, message: Schema.String },
+) {}
+
+/** Why a trim or compact was refused. HTTP has no route for it, so it is not a `ProtocolError`. */
+export type TrimError =
+  | StreamNotFound
+  | StreamGone
+  | InvalidTrimRequest
+  | StreamBusy
+  | NotSupported;
+
 export type RemoveError = StreamNotFound | StreamGone | StreamBusy;
 
 export type ProtocolError = HeadError | ReadNextError | CreateError | AppendError | RemoveError;
@@ -199,6 +235,7 @@ export type ProtocolError = HeadError | ReadNextError | CreateError | AppendErro
 /** Exhaustive record of every protocol tag, checked against the union it must cover. */
 const protocolErrorTags = {
   InvalidReadRequest: true,
+  OffsetGone: true,
   StreamNotFound: true,
   StreamGone: true,
   StreamClosed: true,

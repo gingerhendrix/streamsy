@@ -72,6 +72,7 @@ const toFoldError = (
     StorageFault: toUnavailable,
     EncodeFault: toUnavailable,
     InvalidReadRequest: toUnavailable,
+    OffsetGone: toUnavailable,
     NotSupported: toUnavailable,
     StreamClosed: toUnavailable,
     StreamBusy: toUnavailable,

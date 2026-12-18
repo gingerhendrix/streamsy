@@ -8,8 +8,8 @@ import {
   Streamsy,
   Frontier,
   type StreamId,
-  ZERO_OFFSET,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { SqlError } from "effect/sql";
 import { Protocol } from "@streamsy/core/protocol";
 import { InvalidBinding, NotAttached, Projection, ProjectionWakeup } from "@streamsy/projection";

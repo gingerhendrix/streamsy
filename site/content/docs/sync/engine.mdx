@@ -127,8 +127,8 @@ export const save = Effect.gen(function* () {
 });
 ```
 
-- **Ownership:** `engine.mutate` completes once all optimistic segments settle. The engine owns the send fiber, so interrupting the caller leaves the write running.
-- **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`).
+- **Ownership:** `engine.mutate` completes once all optimistic segments settle, or with the answer when a [snapshot or reset](#snapshots-and-resets) dropped them. The engine owns the send fiber, so interrupting the caller leaves the write running.
+- **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive, until a [snapshot or reset](#snapshots-and-resets) drops its writes. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`).
 - **When `optimistic` throws:** `mutate` runs `optimistic` once before it adds the mutation. If that first run throws, the engine adds nothing and sends nothing. A `tx.at` params value that cannot form a stream id fails `mutate` with `InvalidStreamParams`. Any other throw, including a `tx.at` on a State missing from `Sync.layer`, is a defect on the `mutate` caller. A later replay that throws cannot stop the write, because the request has left: the run contributes no writes, and the engine logs the thrown value once for the mutation with `Effect.logError`. Neither case sets `status.lastFailure`.
 - **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN`, `Infinity` and `""` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
 - **Error type:** `Sync.mutation` returns a `Sync.Mutation<Args, E, R>` whose `E` is the type of the `error` schema, and `engine.mutate` fails with `E | Sync.MutateError`. `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed`. `send` may fail with any error. Its error type does not reach `mutate`, because every error that is not a refusal ends as `MutationOutcomeUnknown`. In the example above, `saveNote` has `E = never`, so `save` fails with `Sync.MutateError` only.
@@ -148,7 +148,7 @@ export const save = Effect.gen(function* () {
                         └─ stream fault ────────────────────────────────▶ SyncStreamFault
 ```
 
-`status.pending` shows `state` as `"sending"`, `"unknown"` or `"sent"`. A refusal, or an error that `retry.while` rejects, can also end the mutation from `sending` on the first attempt. Each arrow on the right removes the mutation and its optimistic rows in one engine transition, and `mutate` resumes after that commit is published.
+`status.pending` shows `state` as `"sending"`, `"unknown"` or `"sent"`. A refusal, or an error that `retry.while` rejects, can also end the mutation from `sending` on the first attempt. Each arrow on the right removes the mutation and its optimistic rows in one engine transition, and `mutate` resumes after that commit is published. A [snapshot or reset](#snapshots-and-resets) settles a `sent` mutation at once, and one that is still `sending` or `unknown` settles with its answer.
 
 ### Retries
 
@@ -260,6 +260,19 @@ When a stream closes, the transition that applies its last batch marks the repli
 
 A mutation that writes to a closed stream settles by the same rule: after its answer the engine runs one confirmation pass, and fails it with `MutationUnconfirmed` if a segment is still held. A mutation that is still sending when the stream closes waits for its answer first, so a refusal or an unknown outcome keeps its own error.
 
+### Snapshots and resets
+
+When a batch of a stream contains a [`reset` or completes a snapshot](/docs/streams/durable-state#control-messages), the engine drops the optimistic writes of every pending mutation that read or wrote that stream. It drops all of a mutation's writes, also those on other streams, and queries on each of those streams update in the same transition. A `snapshot-start` alone drops nothing.
+
+| State of the mutation                  | Rows                 | Result of `mutate`                                   |
+| -------------------------------------- | -------------------- | ---------------------------------------------------- |
+| `sent`: the server already accepted it | Show the server rows | Succeeds at once, without its confirmation           |
+| `sending` or `unknown`: no answer yet  | Show the server rows | Waits for the answer, then succeeds or fails with it |
+
+The new rows can already hold the write without the change that would confirm it, so the engine does not wait for one. A dropped mutation never ends in `MutationUnconfirmed`.
+
+If the new rows do not hold the write yet, the optimistic row disappears until the write arrives as an ordinary change. The same happens to a mutation that starts before the first catch-up of a stream, when the history that the engine then reads contains a `reset` or a snapshot.
+
 ## Engine lifecycle and status
 
 Configure `Sync.layer({ streams, retry?, linger?, confirmTimeout? })` with `retry.send` (the default [`retry`](#retries) of each mutation), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), `linger` (default: `0`), and `confirmTimeout` (default: 30 seconds, see [Time limit](#time-limit)).
@@ -269,6 +282,7 @@ Configure `Sync.layer({ streams, retry?, linger?, confirmTimeout? })` with `retr
 - **`statusChanges`** emits the current `Sync.Status`, then each status that differs from the last. It subscribes under the engine's transition lock, so it misses no change. Prefer it to reading `status` after each element of `commits`.
 - **`lastFailure`** is a `Sync.FailureRecord` with `seq`, `at`, `error` and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed` and `ViewDataFault` set it, the last with the query's name in `query`. A refusal and a defect do not.
 - **`commits`** emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. Match `Commit.changed` to `EntryHandle.key`.
+- **Trims and compacts:** A follower whose read fails with `OffsetGone`, because a [trim or compact](/docs/streams/compact#what-readers-see) removed messages that it has not read, starts again from `"-1"` on the same replica. The `reset` of the stored snapshot replaces the replica's rows, and the whole catch-up applies in one step, so a query goes from the old rows to the current ones. The same trim point twice in a row ends the follower with a `SyncStreamFault` whose `reason` is `OffsetGone`.
 - **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower; failed handles retain their error until their scope closes, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
 - **Circuit failures** fail only their own entry, with the `ViewDataFault` or the defect. A failed entry is never handed out again: the next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
 

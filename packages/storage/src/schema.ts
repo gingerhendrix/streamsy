@@ -1,6 +1,6 @@
 import type { DialectSql } from "./dialect.ts";
 
-export const STORAGE_SCHEMA_VERSION: DialectSql<number> = { sqlite: 3, pg: 3, mysql: 4 };
+export const STORAGE_SCHEMA_VERSION: DialectSql<number> = { sqlite: 4, pg: 4, mysql: 5 };
 
 export const STORAGE_VERSION_TABLE = "streamsy_schema";
 
@@ -189,13 +189,20 @@ export const STORAGE_MIGRATIONS: ReadonlyArray<DialectSql<ReadonlyArray<string>>
       `ALTER TABLE streamsy_projection_pending ADD COLUMN wake_at BIGINT`,
     ],
   },
-  // 4: complete owner keys and pending params beside the existing bounded keys.
+  // 4: complete owner keys and pending params beside the existing bounded keys on MySQL. The
+  // other dialects have no such keys, so their version 4 is the trim point of a stream.
   {
-    sqlite: [],
-    pg: [],
+    sqlite: [`ALTER TABLE streamsy_streams ADD COLUMN horizon TEXT`],
+    pg: [`ALTER TABLE streamsy_streams ADD COLUMN horizon TEXT COLLATE "C"`],
     mysql: [
       `ALTER TABLE streamsy_owner_records ADD COLUMN full_key LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL`,
       `ALTER TABLE streamsy_projection_pending ADD COLUMN full_params LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL`,
     ],
+  },
+  // 5: the trim point of a stream on MySQL.
+  {
+    sqlite: [],
+    pg: [],
+    mysql: [`ALTER TABLE streamsy_streams ADD COLUMN horizon ${MYSQL_OFFSET} NULL`],
   },
 ];

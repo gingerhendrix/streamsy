@@ -1,7 +1,7 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/crypto-random-uuid, effecttsgo/node-builtin-import -- Bun owns true process fixtures. */
 import { expect, test } from "vitest";
 import { Array, Clock, Config, Effect, Order, Schema } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 
 const scratch = Effect.runSync(
   Config.String("STREAMSY_STORAGE_SCRATCH").pipe(Config.withDefault("/tmp")),
@@ -117,7 +117,7 @@ test("separate protocol processes preserve CAS, producer fencing, restart, linea
         filename,
         id: "race",
         data: "right",
-        expectedOffset: ZERO_OFFSET,
+        expectedOffset: "-1",
         waitUntil,
       }),
     ),

@@ -2,7 +2,8 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
-import { StreamId, StreamsyOffset, ZERO_OFFSET, type Mutation, StorageOwner } from "@streamsy/core";
+import { StreamId, StreamsyOffset, type Mutation, StorageOwner } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { makeBoundaryTestProbe, sharedSqlClientLayer } from "../../src/boundary.ts";
 import { DurableObjectStorage } from "@streamsy/storage/durable-object";
 import { STORAGE_MIGRATIONS, STORAGE_VERSION_TABLE_DDL } from "../../src/schema.ts";
@@ -145,7 +146,7 @@ export class StorageObject {
       runExternalRepair(
         Effect.sync(() => {
           this.#ctx.storage.sql.exec(
-            "INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL)",
+            "INSERT INTO streamsy_streams VALUES ('external','text/plain',NULL,NULL,0,'0000000000000000_0000000000000000',NULL,0,NULL,NULL,NULL,NULL,0,NULL,NULL)",
           );
         }),
         repairProbe,

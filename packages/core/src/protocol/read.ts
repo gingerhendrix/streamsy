@@ -4,7 +4,7 @@ import { Array, Clock, Effect, Option, Random, Stream } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { StreamId, StreamRecord } from "../schema/index.ts";
 import { StreamsyOffset } from "../schema/index.ts";
-import { ZERO_OFFSET, isStreamsyOffset } from "../offset/index.ts";
+import { ZERO_OFFSET, isStreamsyOffset, trimmedThrough } from "../offset/index.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { attachOffsets } from "../internal/read-offsets.ts";
 import { streamSpan } from "./stream-span.ts";
@@ -12,6 +12,7 @@ import { generateCursor } from "../policy/cursor-generator.ts";
 import { expireIfNeeded, touch } from "./expiry.ts";
 import {
   InvalidReadRequest,
+  OffsetGone,
   StreamNotFound,
   StreamGone,
   type HeadError,
@@ -19,7 +20,7 @@ import {
   type ReadNextError,
 } from "./errors.ts";
 import type { HeadResult, ReadResult, ReadNextResult } from "./results.ts";
-import type { ReadOptions, ReadNextOptions } from "./options.ts";
+import type { ReadOptions, ReadNextOptions, StartOffset } from "./options.ts";
 
 export const head = Effect.fnUntraced(function* (
   storage: StorageShape,
@@ -46,31 +47,85 @@ const validateOffset = (id: StreamId, offset: string | undefined) =>
     ? Effect.void
     : Effect.fail(new InvalidReadRequest({ id, message: "Invalid offset format" }));
 
-const readRecord = Effect.fn("Protocol.readRecord")(function* (
+/** Where a read starts in the stream of one record. */
+interface Start {
+  /** The messages after this offset. Absent for a read from the start. */
+  readonly after: StreamsyOffset | undefined;
+  /** Whether the caller named the offset, so that a trim past it is an error. */
+  readonly named: boolean;
+}
+
+const startOf = (record: StreamRecord, offset: StartOffset | undefined): Start =>
+  offset === undefined || offset === "-1"
+    ? { after: undefined, named: false }
+    : offset === "now"
+      ? { after: record.currentOffset, named: false }
+      : { after: StreamsyOffset.make(offset), named: true };
+
+interface Page {
+  readonly record: StreamRecord;
+  readonly after: StreamsyOffset | undefined;
+  readonly result: ReadResult;
+}
+
+/** Whether a trim, a compact after one, or a delete committed between two reads of a record. */
+const isReplaced = (before: StreamRecord, after: Option.Option<StreamRecord>): boolean =>
+  Option.isNone(after) ||
+  after.value.lifecycle.softDeleted ||
+  after.value.config.createdAt !== before.config.createdAt ||
+  // A tail never moves back, so this is another stream with the same id and time.
+  after.value.currentOffset < before.currentOffset ||
+  after.value.horizon !== before.horizon;
+
+/**
+ * Read the messages after `start`, and then the record again. The messages are whole only when
+ * the trim point is the same on both sides of them. If it is not, the page is read again, so a
+ * trim that commits meanwhile gives `OffsetGone` or the messages that are left, and never a gap.
+ * Each extra round needs another trim or delete.
+ */
+const readPage = Effect.fnUntraced(function* (
   storage: StorageShape,
-  record: StreamRecord,
-  options: ReadOptions,
-  limit?: number,
-) {
-  const from = options.offset === "now" ? record.currentOffset : options.offset;
-  const normalized = !from || from === "-1" ? undefined : from;
-  const after = normalized === undefined ? undefined : StreamsyOffset.make(normalized);
+  id: StreamId,
+  start: (record: StreamRecord) => Start,
+  { touch: renew, limit }: { readonly touch: boolean | undefined; readonly limit?: number },
+): Effect.fn.Return<Page, ReadError | StorageFault> {
+  while (true) {
+    const found = yield* expireIfNeeded(storage, id);
 
-  if (options.touch !== false) yield* touch(storage, record);
-  const messages = yield* storage.messages(record.id, { after, limit });
-  const nextOffset = messages.at(-1)?.offset ?? record.currentOffset;
-  const upToDate = nextOffset === record.currentOffset;
+    if (Option.isNone(found)) return yield* new StreamNotFound({ id });
+    const record = found.value;
 
-  return attachOffsets(
-    {
-      contentType: record.config.contentType,
-      messages: Array.map(messages, (message) => ({ data: message.data })),
-      nextOffset,
-      upToDate,
-      closed: record.lifecycle.closed && upToDate,
-    },
-    Array.map(messages, (message) => message.offset),
-  );
+    if (record.lifecycle.softDeleted) return yield* new StreamGone({ id });
+    const { after, named } = start(record);
+
+    if (renew !== false) yield* touch(storage, record);
+    const messages = yield* storage.messages(id, { after, limit });
+
+    if (isReplaced(record, yield* storage.record(id))) continue;
+    const { horizon } = record;
+
+    if (named && after !== undefined && horizon !== undefined && after < horizon)
+      return yield* new OffsetGone({ id, offset: after, earliest: horizon });
+
+    const nextOffset = messages.at(-1)?.offset ?? record.currentOffset;
+    const upToDate = nextOffset === record.currentOffset;
+
+    return {
+      record,
+      after,
+      result: attachOffsets(
+        {
+          contentType: record.config.contentType,
+          messages: Array.map(messages, (message) => ({ data: message.data })),
+          nextOffset,
+          upToDate,
+          closed: record.lifecycle.closed && upToDate,
+        },
+        Array.map(messages, (message) => message.offset),
+        horizon,
+      ),
+    };
+  }
 });
 
 export const read = Effect.fnUntraced(function* (
@@ -80,20 +135,24 @@ export const read = Effect.fnUntraced(function* (
   readLimit = 1000,
 ): Effect.fn.Return<ReadResult, ReadError | StorageFault> {
   yield* validateOffset(id, options.offset);
-  const found = yield* expireIfNeeded(storage, id);
 
-  if (Option.isNone(found)) return yield* new StreamNotFound({ id });
+  const { result } = yield* readPage(storage, id, (record) => startOf(record, options.offset), {
+    touch: options.touch,
+    limit: readLimit,
+  });
 
-  if (found.value.lifecycle.softDeleted) return yield* new StreamGone({ id });
-
-  return yield* readRecord(storage, found.value, options, readLimit);
+  return result;
 }, streamSpan("Protocol.read"));
 
-function liveResult(result: ReadResult, record: StreamRecord, from: StreamsyOffset) {
-  // A storage observer can report the tail before a subsequent message read
-  // exposes it. Keep the cursor behind invisible data so a later read repairs it.
+function liveResult({ after, record, result }: Page) {
+  // A storage observer can report the tail before a subsequent message read exposes it. Keep the
+  // cursor behind invisible data so a later read repairs it. Without a cursor, that is the end
+  // of the last trim, or the zero offset.
+  const behind =
+    after ?? (record.horizon === undefined ? ZERO_OFFSET : trimmedThrough(record.horizon));
+
   const nextOffset =
-    result.messages.length === 0 && from < record.currentOffset ? from : result.nextOffset;
+    result.messages.length === 0 && behind < record.currentOffset ? behind : result.nextOffset;
 
   return {
     ...result,
@@ -110,21 +169,12 @@ export const readNext = Effect.fnUntraced(function* (
   timeoutMs: number,
 ): Effect.fn.Return<ReadNextResult, ReadNextError | StorageFault> {
   yield* validateOffset(id, options.offset);
-  const found = yield* expireIfNeeded(storage, id);
 
-  if (Option.isNone(found)) return yield* new StreamNotFound({ id });
-  const record = found.value;
+  const initial = yield* readPage(storage, id, (record) => startOf(record, options.offset), {
+    touch: options.touch,
+  });
 
-  if (record.lifecycle.softDeleted) return yield* new StreamGone({ id });
-
-  const from =
-    options.offset === "now"
-      ? record.currentOffset
-      : isStreamsyOffset(options.offset)
-        ? options.offset
-        : ZERO_OFFSET;
-
-  const initial = yield* readRecord(storage, record, { offset: from, touch: options.touch });
+  const { record } = initial;
 
   const cursor = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -134,11 +184,11 @@ export const readNext = Effect.fnUntraced(function* (
     return generateCursor({ now: () => now }, options.cursor, () => random);
   });
 
-  if (initial.messages.length > 0 || record.lifecycle.closed)
+  if (initial.result.messages.length > 0 || record.lifecycle.closed)
     return {
-      ...initial,
+      ...initial.result,
       upToDate: true,
-      timedOut: initial.messages.length === 0,
+      timedOut: initial.result.messages.length === 0,
       cursor: yield* cursor,
     };
 
@@ -156,16 +206,26 @@ export const readNext = Effect.fnUntraced(function* (
   );
 
   // The timeout and wake paths both consult authoritative state after subscription teardown.
-  const latest = yield* expireIfNeeded(storage, id);
+  // A read from the start starts there again. A read from `now` goes on from the tail that it
+  // parked at. The caller never saw that offset, so a trim past it moves the start forward.
+  const latest = yield* readPage(
+    storage,
+    id,
+    ({ horizon }) => {
+      const { after } = initial;
 
-  if (Option.isNone(latest)) return yield* new StreamNotFound({ id });
+      if (options.offset !== "now" || after === undefined || horizon === undefined)
+        return { after, named: options.offset !== "now" };
+      const end = trimmedThrough(horizon);
 
-  if (latest.value.lifecycle.softDeleted) return yield* new StreamGone({ id });
-  const result = yield* readRecord(storage, latest.value, { offset: from, touch: options.touch });
+      return { after: after < end ? end : after, named: false };
+    },
+    { touch: options.touch },
+  );
 
   return {
-    ...liveResult(result, latest.value, from),
-    timedOut: result.messages.length === 0 && Option.isNone(waited),
+    ...liveResult(latest),
+    timedOut: latest.result.messages.length === 0 && Option.isNone(waited),
     cursor: yield* cursor,
   };
 }, streamSpan("Protocol.readNext"));

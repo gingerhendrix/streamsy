@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-explicit-any -- `any` in the defaults and in `infer` positions accepts every binding: `Executable` uses `I` and `S` in both input and output positions. */
 import type { Effect } from "effect";
 import type { Streamsy, Frontier } from "@streamsy/core";
-import type { InputMap, InputServices } from "./batch.ts";
+import type { InputMap, InputServices, OnOffsetGone } from "./batch.ts";
 import type { Identity } from "./checkpoint-store.ts";
 import type { GenerationOutputBindings } from "./per-generation.ts";
 import type { BoundState as StateOfBinding } from "./state.ts";
@@ -52,6 +52,8 @@ export type Bound<
  */
 export interface Runnable extends Identity, GenerationOutputBindings {
   readonly inputs: InputMap;
+  /** By input name. An input without an entry fails. */
+  readonly onOffsetGone?: Readonly<Record<string, OnOffsetGone | undefined>> | undefined;
   readonly state?: StateOfBinding<any> | undefined;
   readonly streams?: Readonly<Record<string, Streamsy.Address<unknown, unknown>>>;
   readonly accepted?: Streamsy.Address<Frontier.Event, unknown>;

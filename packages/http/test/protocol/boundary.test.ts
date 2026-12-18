@@ -1,9 +1,9 @@
-import { memoryStorageLayer as memoryStorage } from "@streamsy/core/internal";
+import { memoryStorageLayer as memoryStorage, ZERO_OFFSET } from "@streamsy/core/internal";
 import { routes as protocolRoutes } from "../../src/adapter.ts";
 // oxlint-disable effecttsgo/async-function -- Web boundary tests use requests and response body promises.
 import { expect, it } from "vitest";
 import { Effect, Layer, Schema } from "effect";
-import { StreamId, StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { StreamId, StorageOwner } from "@streamsy/core";
 import { ownerParts } from "@streamsy/core/internal";
 import { MemoryStorage } from "@streamsy/core";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
@@ -58,6 +58,42 @@ it("rejects malformed cursor and producer tuple fields at ingress", async () => 
         expect(await response.text()).toBe("Invalid producer headers");
       }
     }
+  } finally {
+    await edge.dispose();
+  }
+});
+
+it("Stream-Expected-Offset: -1 appends only if nothing was ever appended", async () => {
+  const edge = HttpRouter.toWebHandler(
+    protocolRoutes({}).pipe(Layer.provideMerge(MemoryStorage.layerProtocol())),
+    { disableLogger: true },
+  );
+
+  const append = (expected: string) =>
+    edge.handler(
+      new Request("http://x/s", {
+        method: "POST",
+        headers: { "content-type": "text/plain", "stream-expected-offset": expected },
+        body: "x",
+      }),
+    );
+
+  try {
+    await edge.handler(
+      new Request("http://x/s", { method: "PUT", headers: { "content-type": "text/plain" } }),
+    );
+    const invalid = await append("now");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.text()).toBe("Invalid expected offset");
+
+    const first = await append("-1");
+    expect(first.status).toBe(204);
+    const tail = first.headers.get("stream-next-offset");
+    expect(tail).toBe("0000000000000001_0000000000000000");
+
+    const second = await append("-1");
+    expect(second.status).toBe(409);
+    expect(second.headers.get("stream-next-offset")).toBe(tail);
   } finally {
     await edge.dispose();
   }

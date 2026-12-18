@@ -42,8 +42,8 @@ export { memoryProjectionMarks } from "../storage/memory/marks.ts";
 
 export { MemoryEnlistFault, type TransactionParticipant } from "../storage/memory/boundary.ts";
 
-/** Storage message offsets consumed by projection reads. */
-export { attachOffsets, offsetsOf } from "./read-offsets.ts";
+/** Storage message offsets, and the trim point, consumed by projection reads. */
+export { attachOffsets, horizonOf, offsetsOf } from "./read-offsets.ts";
 
 /** Typed message decoding shared by the toolkit and projection reads. */
 export { decodeMessage } from "../toolkit/read-message.ts";
@@ -71,6 +71,12 @@ export { bind, checkStreams, type Identifiers } from "../toolkit/streamsy.ts";
 
 /** Offset guards shared by the HTTP read and append paths. */
 export { isStreamsyOffset, isValid as isValidOffset } from "../offset/index.ts";
+
+/** The tail of a Streamsy stream that nothing was appended to. Callers use `"-1"`. */
+export { ZERO_OFFSET } from "../offset/index.ts";
+
+/** Where `ReplacePrefix` puts its head, the trim point that it sets, and an earlier one's reach. */
+export { headOffset, isReplacedThrough, trimPoint } from "../offset/index.ts";
 
 /** The memory `StorageOwner` layer, without the protocol layer on top. */
 export { layer as memoryStorageLayer, type MemoryOptions } from "../storage/memory/layer.ts";

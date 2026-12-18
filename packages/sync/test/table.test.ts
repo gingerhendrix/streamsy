@@ -1,4 +1,5 @@
-import { DurableState, Offset, type StorageOwner, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Offset, type StorageOwner } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { CheckpointStore, Projection, StateTable } from "@streamsy/projection";
 import { BunStorage } from "@streamsy/storage/bun";
 import {

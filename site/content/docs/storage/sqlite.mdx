@@ -47,7 +47,7 @@ const items = await Effect.runPromise(program.pipe(Effect.provide(storage)));
 Each run appends another order, and `collect` returns every order written so far.
 
 - The Layer creates parent directories (like `data/`) and the SQLite file automatically unless opened with `readonly` or `create: false`.
-- Building the Layer upgrades the streams schema automatically (currently version `3`). It refuses an older incompatible format or a newer schema version without modifying the file.
+- Building the Layer upgrades the streams schema automatically (currently version `4`). It refuses an older incompatible format or a newer schema version without modifying the file.
 - `client` accepts `SqliteClient.make` options from `@effect/sql-sqlite-bun`. Pass `filename: ":memory:"` for an in-memory SQLite database scoped to the Layer.
 
 ## SQLite on Node and Deno
@@ -202,6 +202,10 @@ Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not c
 State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—the unit dies with a defect, because only a change to the host's layers fixes it:
 
 > `The Views SQL client is outside the storage owner's transaction`
+
+## Shrink the file
+
+SQLite keeps the pages that a [trim](/docs/streams/trim), a [compact](/docs/streams/compact) or a `remove` frees, and uses them for later writes. The file does not shrink until you run `VACUUM` on the database. `VACUUM` rewrites the whole file and cannot run in a transaction, so run it when the host is quiet.
 
 ## Next steps
 

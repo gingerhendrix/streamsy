@@ -3,15 +3,16 @@ import {
   DurableState,
   MemoryStorage,
   Offset,
+  OffsetGone,
   type StartOffset,
   InvalidStreamParams,
   StreamAddress,
   StreamNotFound,
   Streamsy,
   TransportFault,
-  ZERO_OFFSET,
   Frontier,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import { View, ViewDataFault } from "@streamsy/views";
 import {
@@ -699,6 +700,47 @@ test("a typed follower failure reaches results and mutate as SyncStreamFault", (
       // One record for the transition that failed the write and the entry.
       const { lastFailure } = yield* engine.status;
       expect(lastFailure).toMatchObject({ error: failure, query: undefined });
+    }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("OffsetGone starts a follower again once, and the same trim point ends it with SyncStreamFault", () =>
+  Effect.gen(function* () {
+    const kill = yield* Deferred.make<void>();
+    const id = Items.address(params).id;
+    const earliest = Offset.make("0000000000000009_0000000000000000");
+    let failed = 0;
+
+    const wire = failingReader(() => ({
+      readNext: (_id, { offset }) =>
+        Effect.andThen(
+          Deferred.await(kill),
+          Effect.suspend(() => {
+            failed += 1;
+
+            return Offset.is(offset)
+              ? Effect.fail(new OffsetGone({ id, offset, earliest }))
+              : Effect.die("the follower already has an offset");
+          }),
+        ),
+    }));
+
+    yield* Effect.gen(function* () {
+      yield* (yield* Items).at(params).create();
+      yield* put(1);
+      const engine = yield* Sync.Engine;
+      const held = yield* engine.entry(all, params);
+      yield* first(held);
+      yield* Deferred.succeed(kill, undefined);
+
+      const failure = yield* Effect.flip(Stream.runLast(held.results));
+      expect(failure).toBeInstanceOf(SyncStreamFault);
+      expect(failure).toMatchObject({ stream: id, reason: { _tag: "OffsetGone", earliest } });
+      expect(Schema.is(SyncStreamFault)(failure) && failure.isRetryable).toBe(false);
+
+      // Longer than any retry delay. The first answer started the follower again from "-1".
+      yield* TestClock.adjust("10 minutes");
+      expect(failed).toBe(2);
+      expect((yield* engine.status).lastFailure?.error).toBe(failure);
     }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 

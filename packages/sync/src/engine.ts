@@ -43,7 +43,7 @@ import {
   SyncStreamFault,
 } from "./errors.ts";
 import type { Answer, Mutation, SendRetry } from "./mutation.ts";
-import { difference, type Pending, replay } from "./overlay.ts";
+import { difference, discard, type Pending, replay } from "./overlay.ts";
 import { type Query, QueryInternals, type Result } from "./query.ts";
 import { Replica, type ReplicaSource } from "./replica.ts";
 import type { FailureRecord, Status, StreamStatus } from "./status.ts";
@@ -148,6 +148,37 @@ export interface TransitionStat {
   readonly differenceMs: number;
   readonly publishMs: number;
 }
+
+/**
+ * Join the batches up to the first one that is up to date into one batch, and pass the rest on.
+ * A replica that reads its stream again applies the catch-up in one transition, so no reader
+ * sees the rows of a part of the head, such as a `reset` without the snapshot after it.
+ */
+const caughtUpAtOnce = <A, E, R>(
+  batches: Stream.Stream<Streams.Batch<A>, E, R>,
+): Stream.Stream<Streams.Batch<A>, E, R> =>
+  Stream.suspend(() => {
+    let held: Streams.Batch<A> | undefined;
+    let joined = false;
+
+    return Stream.flatMap(batches, (batch) => {
+      if (joined) return Stream.make(batch);
+
+      const next =
+        held === undefined ? batch : { ...batch, items: [...held.items, ...batch.items] };
+
+      if (!next.upToDate && !next.closed) {
+        held = next;
+
+        return Stream.empty;
+      }
+
+      joined = true;
+      held = undefined;
+
+      return Stream.make(next);
+    });
+  });
 
 export interface Instrumentation {
   readonly onCommit?: (commit: CommitDiagnostics) => void;
@@ -443,9 +474,25 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         Effect.retry({ schedule: followRetry, while: isRetryableFault }),
       );
 
-      yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
-        Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
-      );
+      const batches = diagnostics?.follow?.(replica.source) ?? replica.source.follow;
+
+      // A trim or compact below the replica's offset fails the read with `OffsetGone`. The
+      // follower then starts again from "-1" on the same replica (`REF-2gjr5p`). The head of a
+      // State stream begins with `reset`, which replaces the rows. Each trim or compact moves
+      // the trim point forward, so the same trim point twice ends the follower.
+      const run = (earliest: string | undefined): Effect.Effect<void, Streams.FollowFailure> =>
+        (earliest === undefined ? batches : caughtUpAtOnce(batches)).pipe(
+          Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
+          Effect.catchTag("OffsetGone", (gone) =>
+            gone.earliest === earliest
+              ? Effect.fail(gone)
+              : Effect.logInfo(`Sync follower for ${replica.id} reads again from the start`).pipe(
+                  Effect.andThen(Effect.suspend(() => run(gone.earliest))),
+                ),
+          ),
+        );
+
+      yield* run(undefined);
 
       // `Streams.follow` ends after the closed batch, which closed the replica already. Any
       // other end without an error comes from an `Instrumentation.follow` wrapper.
@@ -566,6 +613,19 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       const { replica, batch } = event;
       const applied = replica.table.apply(batch.items, batch.offset);
       cleared = applied.cleared;
+
+      // A reset or a complete snapshot replaced the rows that these transactions ran on, and it
+      // can hide their confirmations. An accepted one settles in the confirmation pass below. One
+      // in flight stays in the log, with no rows, until its answer.
+      if (cleared)
+        for (const [index, tx] of pending.entries()) {
+          if (!tx.touched.has(replica.id)) continue;
+
+          segmentsDropped += held(tx).length;
+          discard(tx);
+          replayFrom = Math.min(replayFrom, index);
+        }
+
       replica.caughtUp ||= batch.upToDate;
 
       // The closed batch is the last. The replica holds the final rows, so it is caught up.
@@ -1248,6 +1308,7 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
       reached: new Set(),
       writes: new Map(),
       reads: new Set(),
+      touched: new Set(),
       skipped: false,
       thrown: undefined,
       reported: false,

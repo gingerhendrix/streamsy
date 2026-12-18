@@ -1,9 +1,10 @@
+/* oxlint-disable typescript/no-misused-spread -- StreamRecord is a Schema.Struct plain data record. */
 /* oxlint-disable effecttsgo/async-function, effecttsgo/crypto-random-uuid, effecttsgo/node-builtin-import -- Bun owns retained migration fixtures. */
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Database } from "bun:sqlite";
 import { expect, test } from "vitest";
 import { Array, Cause, Config, Context, Effect, Exit, Layer, Option, Scope } from "effect";
-import { StorageFault, StreamId } from "@streamsy/core";
+import { StorageFault, StreamId, StreamsyOffset } from "@streamsy/core";
 import { SqlClient as SqlClientTag } from "effect/sql";
 import { BunStorage } from "@streamsy/storage/bun";
 import { sharedSqlClientLayer } from "../src/boundary.ts";
@@ -21,6 +22,9 @@ const scratch = Effect.runSync(
 
 const filename = (label: string) =>
   `${scratch}/${label}-${process.pid}-${crypto.randomUUID()}.sqlite`;
+
+const offsetAt = (sequence: number) =>
+  StreamsyOffset.make(`${String(sequence).padStart(16, "0")}_${"0".repeat(16)}`);
 
 const acquire = (path: string) =>
   Effect.gen(function* () {
@@ -45,7 +49,7 @@ test("fresh creation and repeated open retain the current version", async () => 
     .query<{ version: number }, []>(`SELECT version FROM ${STORAGE_VERSION_TABLE} ORDER BY version`)
     .all();
 
-  expect(Array.map(versions, ({ version }) => version)).toEqual([1, 2, 3]);
+  expect(Array.map(versions, ({ version }) => version)).toEqual([1, 2, 3, 4]);
   db.close(false);
 });
 
@@ -173,7 +177,7 @@ test("public Bun acquisition upgrades v2 marks without changing seq, attempts or
   const upgraded = new Database(path, { readonly: true });
   expect(
     upgraded.query(`SELECT MAX(version) AS version FROM ${STORAGE_VERSION_TABLE}`).get(),
-  ).toEqual({ version: 3 });
+  ).toEqual({ version: STORAGE_SCHEMA_VERSION.sqlite });
   expect(
     upgraded
       .query(
@@ -187,6 +191,81 @@ test("public Bun acquisition upgrades v2 marks without changing seq, attempts or
     failure_message: null,
     wake_at: null,
   });
+  upgraded.close(false);
+});
+
+test("upgrades a v3 database with data to the version with the trim point", async () => {
+  const path = filename("reopen-v3");
+  const db = new Database(path, { create: true });
+  db.run(
+    `CREATE TABLE ${STORAGE_VERSION_TABLE}(version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL)`,
+  );
+
+  for (const migration of STORAGE_MIGRATIONS.slice(0, 3))
+    for (const statement of migration.sqlite) db.run(statement);
+  db.run(`INSERT INTO ${STORAGE_VERSION_TABLE} VALUES (1, 1), (2, 2), (3, 3)`);
+  const tail = offsetAt(2);
+  db.run(
+    `INSERT INTO streamsy_streams VALUES ('kept','text/plain',60,NULL,5,'${tail}','s1',1,7,NULL,NULL,NULL,0,42)`,
+  );
+
+  for (const n of [1, 2])
+    db.run("INSERT INTO streamsy_messages VALUES ('kept', ?, ?, ?)", [
+      offsetAt(n),
+      n,
+      new TextEncoder().encode(`message ${n}`),
+    ]);
+  db.run("INSERT INTO streamsy_producers VALUES ('kept', 'p', 3, 4)");
+  db.run("INSERT INTO streamsy_owner_records VALUES ('key', 'value')");
+  db.close(false);
+
+  const id = StreamId.make("kept");
+  const opened = await Effect.runPromise(acquire(path));
+  const before = Option.getOrThrow(await Effect.runPromise(opened.storage.record(id)));
+  // No trim point: every cursor of an existing stream can still be read.
+  expect(before).toEqual({
+    id,
+    config: { contentType: "text/plain", ttlSeconds: 60, createdAt: 5 },
+    lifecycle: { closed: true, closedAt: 7, softDeleted: false, lastSeq: "s1", expiresAtMs: 42 },
+    currentOffset: tail,
+  });
+  expect(
+    Array.map(await Effect.runPromise(opened.storage.messages(id, {})), ({ data, ...message }) => ({
+      ...message,
+      text: new TextDecoder().decode(data),
+    })),
+  ).toEqual([
+    { offset: offsetAt(1), timestamp: 1, text: "message 1" },
+    { offset: offsetAt(2), timestamp: 2, text: "message 2" },
+  ]);
+
+  await Effect.runPromise(
+    opened.storage.mutate({
+      operations: [
+        {
+          _tag: "ReplacePrefix",
+          streamId: id,
+          through: offsetAt(1),
+          expectedCreatedAt: 5,
+          head: [],
+        },
+      ],
+    }),
+  );
+  await Effect.runPromise(Scope.close(opened.scope, Exit.void));
+
+  const again = await Effect.runPromise(acquire(path));
+  expect(await Effect.runPromise(again.storage.record(id))).toEqual(
+    Option.some({ ...before, horizon: StreamsyOffset.make("0000000000000000_0000000000000001") }),
+  );
+  await Effect.runPromise(Scope.close(again.scope, Exit.void));
+  const upgraded = new Database(path, { readonly: true });
+  expect(upgraded.query("SELECT epoch, last_seq FROM streamsy_producers").all()).toEqual([
+    { epoch: 3, last_seq: 4 },
+  ]);
+  expect(upgraded.query("SELECT owner_value FROM streamsy_owner_records").all()).toEqual([
+    { owner_value: "value" },
+  ]);
   upgraded.close(false);
 });
 

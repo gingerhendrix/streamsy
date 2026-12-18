@@ -8,8 +8,8 @@ import { memoryHost } from "./support/memory-host.ts";
 import { layerSqlite } from "./support/sqlite.ts";
 import * as FamilyFixture from "./support/families.ts";
 import { Schema } from "effect";
-import { ZERO_OFFSET } from "@streamsy/core";
-import { attachOffsets } from "@streamsy/core/internal";
+import { Offset, OffsetGone } from "@streamsy/core";
+import { attachOffsets, ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsReader } from "@streamsy/core/protocol";
 
 for (const [name, host] of [
@@ -96,6 +96,41 @@ for (const [name, host] of [
             expect(replay.slice).not.toHaveProperty("offsets");
           }
         }),
+    );
+
+    it.effect(`${name}: a pinned range that fails with OffsetGone is RangeUnreproducible`, () =>
+      Effect.gen(function* () {
+        const input = FamilyFixture.json("offsets-gone", { schema: Schema.Finite });
+        yield* Streams.create(input);
+        yield* Streams.append(input, [1]);
+        const { slice } = yield* readSlice("input", input, ZERO_OFFSET);
+        const reader = yield* StreamsReader;
+
+        const fault = yield* reproduce("input", input, {
+          from: ZERO_OFFSET,
+          nextOffset: slice.nextOffset,
+          count: 1,
+        }).pipe(
+          FamilyFixture.provideReader({
+            ...reader,
+            read: (id) =>
+              Effect.fail(
+                new OffsetGone({
+                  id,
+                  offset: ZERO_OFFSET,
+                  earliest: Offset.make(slice.nextOffset),
+                }),
+              ),
+          }),
+          Effect.flip,
+        );
+
+        expect(fault).toMatchObject({
+          phase: "pin",
+          isRetryable: false,
+          reason: { _tag: "RangeUnreproducible" },
+        });
+      }),
     );
 
     it.effect(`${name}: empty reads and terminal empty pins know all their offsets`, () =>

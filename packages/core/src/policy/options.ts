@@ -5,6 +5,10 @@ export interface CreateOptions {
   readonly expiresAt?: string;
   readonly closed?: boolean;
   readonly forkedFrom?: string;
+  /**
+   * The last source offset that the child includes. Defaults to the source's tail. `"-1"` is the
+   * start of the source, so the child starts empty. Storage keeps it as the zero offset.
+   */
   readonly forkOffset?: string;
   readonly forkSubOffset?: number;
   readonly initialData?: Uint8Array;

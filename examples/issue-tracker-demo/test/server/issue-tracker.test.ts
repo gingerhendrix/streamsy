@@ -1,6 +1,6 @@
 import { it as baseIt } from "@effect/vitest";
 import { BunCrypto } from "@effect/platform-bun";
-import { DurableState, MemoryStorage, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, MemoryStorage, StorageFault, Streamsy } from "@streamsy/core";
 import { expect } from "vitest";
 import { Array, Context, Deferred, Effect, Layer, Order, pipe, Ref, Result, Stream } from "effect";
 import { IssueTracker, IssueTrackerLive, SeedLive } from "../../server/issue-tracker.ts";
@@ -43,7 +43,7 @@ const makeIssue = (id: string, status: Issue["status"] = "open"): Issue => ({
 /** Append one change with no offset check, as a rival writer would. */
 const appendUnchecked = (change: WorkspaceChange) =>
   Effect.flatMap(Workspaces, (workspaces) =>
-    workspaces.at({ workspaceId }).append(workspaceEvents(workspaceId, ZERO_OFFSET, [change])),
+    workspaces.at({ workspaceId }).append(workspaceEvents(workspaceId, "-1", [change])),
   );
 
 /** A memory store holding one workspace with one project. */

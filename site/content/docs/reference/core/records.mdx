@@ -35,12 +35,13 @@ interface StreamRecord {
   readonly config: StreamConfig;
   readonly lifecycle: StreamLifecycle;
   readonly currentOffset: StreamsyOffset;
+  readonly horizon?: StreamsyOffset;
 }
 // ---cut-after---
 same<StreamRecord, Core.StreamRecord>(true);
 ```
 
-`StreamRecord` is the stored state of a stream, without its messages. `currentOffset` is the tail of the stream. `StorageShape.record` returns it, and a `Create` operation stores it.
+`StreamRecord` is the stored state of a stream, without its messages. `currentOffset` is the tail of the stream. `horizon` is the lowest cursor that a read can continue from after a [trim](/docs/streams/trim). It is absent when every cursor can be read, and only a `ReplacePrefix` changes it. `StorageShape.record` returns it, and a `Create` operation stores it.
 
 ### `StreamConfig`
 

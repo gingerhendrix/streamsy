@@ -288,7 +288,7 @@ same<typeof read, typeof Http.read>(true);
 
 `read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/http/protocol#httproutes) answers a read of its id. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
 
-`read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/http/protocol#httpsecurityheaders).
+`read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an offset whose messages are gone 410 with `stream-earliest-offset`, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/http/protocol#httpsecurityheaders).
 
 On a Durable State stream, `read` sends stored control messages in order with the changes. It does not create snapshots. See [State routes](/docs/servers/http#state-routes).
 

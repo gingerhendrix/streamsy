@@ -4,15 +4,16 @@ import { newOwnerId } from "../internal/storage-owner.ts";
 import { StorageOwner, type OwnerId } from "../storage/owner.ts";
 import { type Offset, StreamId } from "../schema/index.ts";
 import { ForkSourceNotFound } from "../protocol/errors.ts";
-import type { InvalidStreamParams, StreamsFault } from "../fault.ts";
+import type { EncodeFault, InvalidStreamParams, StreamsFault } from "../fault.ts";
 import { resolveParams } from "../internal/stream-params.ts";
 import { StreamsReader, StreamsWriter, type Reader, type Writer } from "../protocol/tags.ts";
-import type { AppendResult, CreateResult, HeadResult } from "../protocol/results.ts";
+import type { AppendResult, CreateResult, HeadResult, TrimResult } from "../protocol/results.ts";
 import type {
   AppendCallOptions,
   CreateOptions,
   ReadOptions,
   ReadNextOptions,
+  TrimOptions,
 } from "../protocol/options.ts";
 
 import { isSingletonRoute, templatesOverlap } from "./route-internal.ts";
@@ -20,6 +21,9 @@ import * as Route from "./route.ts";
 import * as StreamAddress from "./address.ts";
 import * as DurableState from "./durable-state.ts";
 import * as Streams from "./streams.ts";
+import { replaceOptions, type CompactOptions } from "./stored.ts";
+
+export { Stored, type CompactOptions } from "./stored.ts";
 
 /** The protocol wires that `bind` gives each declaration, and the owner that stores them. */
 interface Wires {
@@ -58,16 +62,21 @@ interface Wired {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
   readonly context: Context.Context<StreamsReader | StreamsWriter>;
+  /** True for a State declaration. Its handles have the `StateOperations`, others `FactOperations`. */
+  readonly state: boolean;
 }
 
 /** Guard a protocol graph's wires for one route, with the ownership guard on writes. */
 function wireRoute<P, A, RD, RE>(route: Route.StreamRoute<P, A, RD, RE>, services: Wires): Wired {
   const { owner, knownOwner } = services;
 
-  const write = <Value, E>(id: string, run: () => Effect.Effect<Value, E>) =>
+  const write = <Value, E, R>(id: string, run: () => Effect.Effect<Value, E, R>) =>
     checkWriteOwner(owner, id, knownOwner).pipe(Effect.andThen(Effect.suspend(run)));
 
-  const own = <Value, E>(id: string, run: () => Effect.Effect<Value, E>): Effect.Effect<Value, E> =>
+  const own = <Value, E, R>(
+    id: string,
+    run: () => Effect.Effect<Value, E, R>,
+  ): Effect.Effect<Value, E, R> =>
     Effect.suspend(() =>
       route.match(id)
         ? run()
@@ -100,19 +109,34 @@ function wireRoute<P, A, RD, RE>(route: Route.StreamRoute<P, A, RD, RE>, service
       ),
     append: (id, options) => write(id, () => own(id, () => services.writer.append(id, options))),
     remove: (id) => write(id, () => own(id, () => services.writer.remove(id))),
+    compact: (id, options) => write(id, () => own(id, () => services.writer.compact(id, options))),
+    trim: (id, options) => write(id, () => own(id, () => services.writer.trim(id, options))),
+    replace: (id, options) => write(id, () => own(id, () => services.writer.replace(id, options))),
   };
 
   const context = Context.make(StreamsReader, wire).pipe(Context.add(StreamsWriter, wire));
 
-  return { owner, wire, context };
+  return { owner, wire, context, state: "collections" in route };
 }
 
 /** Build the handle of one stream. `address` fails with `E` when its params cannot form an id. */
 function wireHandle<A, E, RD, RE, Addr extends StreamAddress.StreamAddress<A, RD, RE>>(
   wired: Wired,
   address: Effect.Effect<Addr, E>,
-): StreamHandle<A, E, RD, RE, Addr> {
+): StreamHandle<A, E, RD, RE, Addr> & OperationsOf<Addr, E> {
   const { owner, wire, context } = wired;
+
+  const stateOperations: StateOperations<E> = {
+    compact: (options) => address.pipe(Effect.flatMap(({ id }) => wire.compact(id, options))),
+  };
+
+  const factOperations: FactOperations<A, E, RD, RE> = {
+    trim: (options) => address.pipe(Effect.flatMap(({ id }) => wire.trim(id, options))),
+    compact: (options) =>
+      address.pipe(
+        Effect.flatMap((bound) => wire.replace(bound.id, replaceOptions(bound, options))),
+      ),
+  };
 
   const run = <Value, E2, R>(
     f: (address: StreamAddress.StreamAddress<A, RD, RE>) => Effect.Effect<Value, E2, R>,
@@ -124,7 +148,7 @@ function wireHandle<A, E, RD, RE, Addr extends StreamAddress.StreamAddress<A, RD
   ): Stream.Stream<Value, E2 | E, Exclude<R, StreamsReader | StreamsWriter>> =>
     Stream.unwrap(address.pipe(Effect.map(f))).pipe(Stream.provideContext(context));
 
-  return {
+  const handle = {
     owner,
     wire,
     address,
@@ -145,6 +169,12 @@ function wireHandle<A, E, RD, RE, Addr extends StreamAddress.StreamAddress<A, RD
     head: () => address.pipe(Effect.flatMap(({ id }) => wire.head(id))),
     remove: () => address.pipe(Effect.flatMap(({ id }) => wire.remove(id))),
   } satisfies StreamHandle<A, E, RD, RE, Addr>;
+
+  // SAFETY: `state` is true exactly for a route with `collections`, whose address type `Addr`
+  // carries them, so it follows the condition of `OperationsOf`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the route kind decides both the value and the type, as stated above.
+  return { ...handle, ...(wired.state ? stateOperations : factOperations) } as typeof handle &
+    OperationsOf<Addr, E>;
 }
 
 /** Build the service of a stream with params: `at(params)` gives the handle of one stream. */
@@ -229,6 +259,52 @@ export interface StreamHandle<
   readonly remove: () => Effect.Effect<void, Streams.RemoveFailure | E>;
 }
 
+/** What the handle of a `Streamsy.state` declaration can do beside the `StreamHandle` methods. */
+export interface StateOperations<E = never> {
+  /**
+   * Remove the messages at or below `through` and store a snapshot of the rows at that offset
+   * in their place. The tail, `closed` and the TTL do not change, and appends go on meanwhile.
+   * A reader whose cursor is below the cut then fails with `OffsetGone`, as after a trim, and
+   * starts again from `"-1"`, which gives the snapshot and then the later messages. A caught-up
+   * reader sees nothing. Repeating a call removes nothing and succeeds.
+   *
+   * Fails with `InvalidTrimRequest` when `through` is not a message offset of the stream, when
+   * a snapshot is open at `through`, or when the stream has a fork or is one. A stream over
+   * `RemoteStreams` fails with `NotSupported`.
+   */
+  readonly compact: (options: TrimOptions) => Effect.Effect<TrimResult, Streams.TrimFailure | E>;
+}
+
+/**
+ * What the handle of a declaration that is not `Streamsy.state` can do beside the `StreamHandle`
+ * methods. Both remove messages. A reader whose cursor is below the cut then fails with
+ * `OffsetGone` and starts again from `"-1"`. The tail, `closed` and the TTL do not change, and
+ * appends go on meanwhile. Repeating a call removes nothing and succeeds.
+ *
+ * Both fail with `InvalidTrimRequest` when `through` is not a message offset of the stream, or
+ * when the stream has a fork or is one. A stream over `RemoteStreams` fails with `NotSupported`.
+ */
+export interface FactOperations<A, E = never, RD = never, RE = never> {
+  /** Remove the messages at or below `through`. */
+  readonly trim: (options: TrimOptions) => Effect.Effect<TrimResult, Streams.TrimFailure | E>;
+  /**
+   * Remove the messages at or below `through` and store the messages that `replace` returns in
+   * their place. If `replace` fails, the call fails with its error and the stream is unchanged.
+   */
+  readonly compact: <E2, R>(
+    options: CompactOptions<A, E2, R>,
+  ) => Effect.Effect<TrimResult, Streams.TrimFailure | EncodeFault | E | E2, RD | RE | R>;
+}
+
+/** `StateOperations` for the address of a State declaration, and `FactOperations` for another one. */
+export type OperationsOf<Addr, E> = Addr extends {
+  readonly collections: DurableState.Collections;
+}
+  ? StateOperations<E>
+  : Addr extends StreamAddress.StreamAddress<infer A, infer RD, infer RE>
+    ? FactOperations<A, E, RD, RE>
+    : unknown;
+
 /** The handle from `at(params)`: one stream of a declaration with params, which can fork. */
 export interface ForkableStreamHandle<
   P,
@@ -258,7 +334,9 @@ export interface StreamFamily<
 > {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly at: (params: P) => ForkableStreamHandle<P, A, RD, RE, Addr>;
+  readonly at: (
+    params: P,
+  ) => ForkableStreamHandle<P, A, RD, RE, Addr> & OperationsOf<Addr, InvalidStreamParams>;
 }
 
 /** The service of a singleton stream. `singleton` is the handle of its one stream. */
@@ -270,7 +348,7 @@ export interface StreamSingleton<
 > {
   readonly owner: OwnerId;
   readonly wire: Reader<StreamsFault> & Writer<StreamsFault>;
-  readonly singleton: StreamHandle<A, never, RD, RE, Addr>;
+  readonly singleton: StreamHandle<A, never, RD, RE, Addr> & OperationsOf<Addr, never>;
 }
 
 /**

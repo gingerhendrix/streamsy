@@ -18,6 +18,12 @@ export interface Options {
    * instead of reaching the server without the check.
    */
   readonly capabilities?: Capabilities;
+  /**
+   * Add `snapshot=materialized` to every read from the start. A server with a source for a State
+   * stream then answers with its current rows in place of its history. Another server ignores it.
+   * Use it for readers that keep rows, not for ones that handle each change.
+   */
+  readonly snapshot?: "materialized";
 }
 
 /** Append features that the server enforces. Each defaults to `true`. */
@@ -38,10 +44,10 @@ const readHeaders = (touch: boolean | undefined): Record<string, string> =>
 
 interface ReadQuery {
   offset: string;
+  snapshot?: "materialized";
 }
 
-interface NextQuery {
-  offset: string;
+interface NextQuery extends ReadQuery {
   live: string;
   cursor?: string;
 }
@@ -84,18 +90,24 @@ export function requests(options: Options) {
       headers: { ...options.headers, ...headers, "cache-control": "no-cache" },
     });
 
+  /** The query of a read at `offset`, with the snapshot parameter when it reads from the start. */
+  const from = (offset: string): ReadQuery =>
+    options.snapshot !== undefined && offset === "-1"
+      ? { offset, snapshot: options.snapshot }
+      : { offset };
+
   return {
     head: (id: string) => make("HEAD", id),
     remove: (id: string) => make("DELETE", id),
     read: (id: string, input: ReadOptions = {}) => {
-      const params: ReadQuery = { offset: input.offset ?? "-1" };
+      const params = from(input.offset ?? "-1");
 
       return HttpClientRequest.setUrlParams(make("GET", id, readHeaders(input.touch)), params);
     },
     readNext: (id: string, input: ReadNextOptions) => {
       // Websocket mode falls back to long-poll over HTTP, which has no upgrade.
       const params: NextQuery = {
-        offset: input.offset,
+        ...from(input.offset),
         live: options.live === "sse" ? "sse" : "long-poll",
       };
 

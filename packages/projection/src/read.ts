@@ -2,6 +2,7 @@ import { Array, Effect, Option, Record } from "effect";
 import {
   type InputOffset,
   Offset,
+  type OffsetGone,
   type ReadMessage,
   type ReadResult,
   type StreamAddress,
@@ -14,10 +15,11 @@ import {
   type Entry,
   type InputServices,
   type InputMap,
+  type OnOffsetGone,
   type Slice,
   type Slices,
 } from "./batch.ts";
-import { decodeMessage, offsetsOf } from "@streamsy/core/internal";
+import { decodeMessage, horizonOf, offsetsOf } from "@streamsy/core/internal";
 import {
   ProjectionFault,
   HistoryUnavailable,
@@ -51,22 +53,30 @@ export interface Read<A> {
   readonly slice: Slice<A>;
   /** Stored messages before filtering, used to reproduce a pinned range. */
   readonly count: number;
+  /** The trim point at the read, when the reader gave it and the stream has one. */
+  readonly horizon?: Offset | undefined;
 }
 
-/** One bounded read after `from`; retain input history and never reuse a deleted stream id. */
+/**
+ * One bounded read after `cursor`; retain input history and never reuse a deleted stream id. With
+ * `"restart"`, a cursor below the trim point reads from the start, and the slice says so.
+ */
 export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   input: string,
   address: Streamsy.Address<A, R>,
-  from: InputOffset,
+  cursor: InputOffset,
+  onOffsetGone: OnOffsetGone = "fail",
 ): Effect.fn.Return<Read<A>, ProjectionFault, R> {
   const { wire: reader } = yield* address.stream;
+  let from = cursor;
 
-  const historyUnavailable = () =>
+  const historyUnavailable = (cause?: OffsetGone) =>
     new ProjectionFault({
       phase: "read",
       input,
       reason: new HistoryUnavailable({
         message: `Required history of ${address.id} after ${from} is unavailable`,
+        cause,
       }),
     });
 
@@ -74,6 +84,12 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
     new ProjectionFault({ phase: "read", input, reason: cause });
 
   const result = yield* reader.read(address.id, { offset: from, touch: false }).pipe(
+    Effect.catchTag("OffsetGone", (cause) => {
+      if (onOffsetGone === "fail" || cursor === START) return Effect.fail(cause);
+      from = START;
+
+      return reader.read(address.id, { offset: START, touch: false });
+    }),
     Effect.catchTags({
       InvalidReadRequest: (cause) =>
         new ProjectionFault({
@@ -84,6 +100,7 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       StreamNotFound: (cause) =>
         new ProjectionFault({ phase: "read", input, reason: inputNotFound(address.id, cause) }),
       StreamGone: () => historyUnavailable(),
+      OffsetGone: (cause) => historyUnavailable(cause),
       StorageFault: storageFailure,
       TransportFault: storageFailure,
     }),
@@ -103,7 +120,8 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
       input,
       reason: new InvalidSource({ message: `Read of ${address.id} did not advance past ${from}` }),
     });
-  const decoded = yield* decodeMessages(input, address, result.messages, pageOffsets(result));
+  const offsets = pageOffsets(result);
+  const decoded = yield* decodeMessages(input, address, result.messages, offsets);
 
   const slice = {
     from,
@@ -113,8 +131,19 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
     closed: result.closed,
   };
 
-  return { slice, count: result.messages.length };
+  return {
+    slice,
+    count: result.messages.length,
+    horizon: trimPointOf(result),
+  };
 });
+
+/** The trim point of the stream at a read. A remote read carries none. */
+const trimPointOf = (result: ReadResult): Offset | undefined => {
+  const horizon = horizonOf(result);
+
+  return isOffset(horizon) ? horizon : undefined;
+};
 
 /** Empty reads know all their offsets; malformed metadata is treated as unavailable. */
 const pageOffsets = (result: ReadResult): ReadonlyArray<Offset> | undefined => {
@@ -210,12 +239,14 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
     });
 
   if (range.count === 0) {
-    // An empty input closed before the first read moves from "-1" to its real offset.
-    const sameOffset = range.from === range.nextOffset || range.from === START;
+    // An empty input closed before the first read moves from "-1" to its real offset, and so does
+    // a restart after a trim that left no message.
+    const moved = range.from === START && range.nextOffset !== START;
+    const terminal = range.closed === true || range.gone === true;
 
-    if (!sameOffset || (!range.closed && !range.gone))
+    if (!moved && (range.from !== range.nextOffset || !terminal))
       return yield* unreproducible(
-        "an empty pin must describe a terminal outcome at the same offset",
+        "an empty pin must describe a restart, or a terminal outcome at the same offset",
       );
 
     const slice: Slice<A> = {
@@ -245,12 +276,19 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
           }),
         StreamNotFound: () => unreproducible("the input is missing"),
         StreamGone: () => unreproducible("the input is gone"),
+        OffsetGone: () => unreproducible("the input no longer has the range"),
         StorageFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
         TransportFault: (cause) => new ProjectionFault({ phase: "pin", input, reason: cause }),
       }),
     );
 
     if (page.messages.length === 0) return yield* unreproducible("the input ended early");
+    const horizon = trimPointOf(page);
+
+    // A read from "-1" never fails with `OffsetGone`, so only the trim point shows a trim or
+    // compact since the pin. A remote read carries no trim point.
+    if (range.from === START && horizon !== undefined && horizon !== range.horizon)
+      return yield* unreproducible(`the input was trimmed or compacted to ${horizon}`);
     const pageOffsetsValue = pageOffsets(page);
 
     if (offsets !== undefined && pageOffsetsValue !== undefined) offsets.push(...pageOffsetsValue);
@@ -291,6 +329,10 @@ export interface Pass<Inputs extends InputMap> {
   readonly slices: Slices<Inputs>;
   readonly items: number;
   readonly counts: Record<string, number>;
+  /** The trim point of each input whose reader gave one. */
+  readonly horizons: Record<string, Offset>;
+  /** The inputs that `onOffsetGone: "restart"` read from the start again. */
+  readonly restarted: ReadonlySet<string>;
 }
 
 /** Read one server page per input in declaration order. */
@@ -298,23 +340,38 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
   inputs: Inputs,
   offsets: Record<string, InputOffset>,
   seen = false,
+  onOffsetGone: Readonly<Record<string, OnOffsetGone | undefined>> = {},
 ): Effect.fn.Return<Pass<Inputs>, ProjectionFault, InputServices<Inputs>> {
   const slices: Record<string, Slice<unknown>> = {};
   const counts: Record<string, number> = {};
+  const horizons: Record<string, Offset> = {};
+  const restarted = new Set<string>();
   let items = 0;
 
   for (const [name, address] of inputEntries(inputs)) {
     const from = offsets[name] ?? START;
-    const read = yield* readOrGone(name, address, from, readSlice(name, address, from), seen);
+    const policy = Option.getOrUndefined(Record.get(onOffsetGone, name));
+
+    const read = yield* readOrGone(
+      name,
+      address,
+      from,
+      readSlice(name, address, from, policy),
+      seen,
+    );
+
+    if (read.slice.from !== from) restarted.add(name);
     slices[name] = read.slice;
     items += read.slice.items.length;
 
     if (read.count > 0) counts[name] = read.count;
+
+    if (read.horizon !== undefined) horizons[name] = read.horizon;
   }
 
   // SAFETY: `slices` has exactly the keys of `inputs`, each read through that input's codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: TypeScript cannot correlate Object.entries keys with each decoded input codec.
-  return { slices: slices as Slices<Inputs>, items, counts };
+  return { slices: slices as Slices<Inputs>, items, counts, horizons, restarted };
 });
 
 /** Tagged items in declaration order, then stream order within each input. */

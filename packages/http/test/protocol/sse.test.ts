@@ -34,14 +34,17 @@ function check<E>(program: Effect.Effect<void, E, StreamsReader | StreamsWriter 
 const fixedRandom = (r: number) =>
   Effect.provideService(Random.Random, { nextIntUnsafe: () => 0, nextDoubleUnsafe: () => r });
 
-const body = (reader: typeof StreamsReader.Service, deadlineMs: number) => {
-  const response = sse(reader, id, json, "-1", undefined, deadlineMs);
+const body = (reader: typeof StreamsReader.Service, deadlineMs: number) =>
+  Stream.unwrap(
+    Effect.map(Effect.orDie(reader.read(id, { offset: "-1" })), (first) => {
+      const response = sse(reader, id, first, undefined, deadlineMs);
 
-  if (response.body._tag !== "Stream") throw new Error("SSE body must be a stream");
+      if (response.body._tag !== "Stream") throw new Error("SSE body must be a stream");
 
-  // The web body stream has an unknown error channel; a failure here is a test defect.
-  return response.body.stream.pipe(Stream.orDie);
-};
+      // The web body stream has an unknown error channel; a failure here is a test defect.
+      return response.body.stream.pipe(Stream.orDie);
+    }),
+  );
 
 it("jitterDeadline spreads the deadline by 10 percent either way", () => {
   expect(jitterDeadline(60_000, 0)).toBe(54_000);

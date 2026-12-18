@@ -15,6 +15,7 @@ import {
   DecodeFault,
   DurableState,
   type InvalidReadRequest,
+  type OffsetGone,
   type OwnerId,
   StorageFault,
   StorageOwner,
@@ -22,19 +23,30 @@ import {
   type StreamsFault,
   Frontier,
   StreamsyOffset,
-  ZERO_OFFSET,
 } from "@streamsy/core";
 import type { Reader } from "@streamsy/core/protocol";
-import { ownerParts, type ProjectionMarksApi } from "@streamsy/core/internal";
+import { ownerParts, type ProjectionMarksApi, ZERO_OFFSET } from "@streamsy/core/internal";
 import { runnerFailure } from "./failure.ts";
 import type { RunnerFailure } from "./registry.ts";
-import { InvalidSource, ProjectionFault } from "./fault.ts";
+import { HistoryUnavailable, InvalidSource, ProjectionFault } from "./fault.ts";
 import { encodeKey } from "./unit.ts";
 import { storageFault } from "./storage-fault.ts";
+import { START } from "./stored-offset.ts";
 
 import type { FrontierStream } from "./frontier-projection.ts";
 
 const DEFAULT_LIMIT = 1_000;
+
+/** Versions up to 0.20 saved the zero offset in place of `"-1"`. Both read from the start. */
+const TriggerCursor = Schema.Union([Schema.Literal(START), StreamsyOffset]);
+
+type TriggerCursor = typeof TriggerCursor.Type;
+
+const decodeTriggerCursor = Schema.decodeEffect(TriggerCursor);
+
+/** Where a cursor is in the offset order. An empty stream reports the zero offset, not `"-1"`. */
+const position = (cursor: TriggerCursor): StreamsyOffset =>
+  cursor === START ? ZERO_OFFSET : cursor;
 
 const decodeFrontierMessage = Schema.decodeEffect(Schema.fromJsonString(Frontier.Message));
 
@@ -58,6 +70,16 @@ const invalid = (id: StreamId, message: string, cause: InvalidReadRequest) =>
     reason: new InvalidSource({ message: `${message}: ${id}`, cause }),
   });
 
+const historyUnavailable = (id: StreamId, cause: OffsetGone) =>
+  new ProjectionFault({
+    phase: "read",
+    reason: new HistoryUnavailable({
+      stream: id,
+      message: `Trigger ${id} no longer has the messages after its cursor`,
+      cause,
+    }),
+  });
+
 const undecodable = (id: StreamId, message: string, cause: Schema.SchemaError) =>
   new ProjectionFault({
     phase: "read",
@@ -77,7 +99,7 @@ export const triggersOf = <B>(
     const transaction = yield* StorageOwner;
     const { storage, records: owner } = ownerParts(transaction);
     const permit = yield* Semaphore.make(1);
-    const cursors = new Map<string, StreamsyOffset>();
+    const cursors = new Map<string, TriggerCursor>();
     const stopped = new Map<string, RunnerFailure>();
 
     const streams = new Map<StreamId, string>();
@@ -107,7 +129,7 @@ export const triggersOf = <B>(
         });
       }
 
-      // A missing generation cursor starts at zero, including when only a legacy cursor exists.
+      // A missing generation cursor starts at "-1", including when only a legacy cursor exists.
       streams.set(
         id,
         encodeKey(["streamsy.projection.trigger.v1", projection, String(generation), id]),
@@ -130,9 +152,9 @@ export const triggersOf = <B>(
         if (cached !== undefined) return cached;
         const saved = yield* owner.read(key);
 
-        const from = Option.isNone(saved)
-          ? StreamsyOffset.make(ZERO_OFFSET)
-          : yield* Schema.decodeEffect(StreamsyOffset)(saved.value).pipe(
+        const from: TriggerCursor = Option.isNone(saved)
+          ? START
+          : yield* decodeTriggerCursor(saved.value).pipe(
               Effect.mapError(
                 (cause) =>
                   new StorageFault({
@@ -158,11 +180,9 @@ export const triggersOf = <B>(
           if (state !== undefined) return state.ahead;
           const record = yield* storage.record(id);
 
-          return (
-            Option.isSome(record) &&
-            !record.value.lifecycle.softDeleted &&
-            record.value.currentOffset > (yield* cursor(key))
-          );
+          if (Option.isNone(record) || record.value.lifecycle.softDeleted) return false;
+
+          return record.value.currentOffset > position(yield* cursor(key));
         }),
       );
 
@@ -195,7 +215,7 @@ export const triggersOf = <B>(
                       const from = yield* cursor(key);
 
                       const messages = yield* storage.messages(id, {
-                        after: from,
+                        after: from === START ? undefined : from,
                         until: record.value.currentOffset,
                         limit: DEFAULT_LIMIT,
                       });
@@ -288,16 +308,34 @@ export const triggersOf = <B>(
               stopped.has(id)
                 ? Effect.void
                 : Effect.gen(function* () {
-                    const from = yield* cursor(key);
+                    let from = yield* cursor(key);
 
                     // Network I/O must finish before opening the local transaction.
                     const page = yield* state.wire.read(id, { offset: from, touch: false }).pipe(
+                      // Save the start and read once more. It cannot loop: a read from the start
+                      // has no cursor to lose, and the page that it gives ends at or above the
+                      // trim point. Only another trim can cause another restart.
+                      Effect.catchTag("OffsetGone", (cause) => {
+                        if (from === START) return Effect.fail(cause);
+
+                        return Effect.gen(function* () {
+                          yield* Effect.logWarning(
+                            `Projection ${projection} trigger ${id} no longer has the messages after ${from}. It reads from the start again`,
+                          );
+                          yield* transaction.withTransaction(owner.write(key, START));
+                          from = START;
+
+                          return yield* state.wire.read(id, { offset: START, touch: false });
+                        });
+                      }),
                       Effect.asSome,
                       Effect.catchTags({
                         StreamNotFound: () => Effect.succeedNone,
                         StreamGone: () => Effect.succeedNone,
                         InvalidReadRequest: (cause) =>
                           Effect.fail(invalid(id, "Invalid trigger read", cause)),
+                        // A reader that loses the start too breaks its contract. Stop the trigger.
+                        OffsetGone: (cause) => Effect.fail(historyUnavailable(id, cause)),
                         TransportFault: (cause) =>
                           Effect.fail(
                             new StorageFault({
@@ -335,6 +373,7 @@ export const triggersOf = <B>(
                       ),
                     );
 
+                    const advanced = offset !== position(from);
                     const found = new Set<string>();
 
                     for (const message of result.messages) {
@@ -365,10 +404,10 @@ export const triggersOf = <B>(
                       Effect.gen(function* () {
                         if (found.size > 0) yield* marks.mark(projection, [...found]);
 
-                        if (offset !== from) yield* owner.write(key, offset);
+                        if (advanced) yield* owner.write(key, offset);
                       }),
                     );
-                    cursors.set(key, offset);
+                    cursors.set(key, advanced ? offset : from);
                     state.ahead = !result.upToDate;
                     yield* changed(state);
                   }).pipe(
@@ -467,7 +506,13 @@ export const triggersOf = <B>(
 
               const result = yield* state.wire
                 .readNext(id, { offset: from, cursor: liveCursor, touch: false })
-                .pipe(Effect.result);
+                .pipe(
+                  Effect.asSome,
+                  // No retry can succeed here. The next pass reads at this cursor, and then from
+                  // the start.
+                  Effect.catchTag("OffsetGone", () => Effect.succeedNone),
+                  Effect.result,
+                );
 
               if (Result.isFailure(result)) {
                 yield* Effect.logWarning(
@@ -478,15 +523,19 @@ export const triggersOf = <B>(
                 continue;
               }
 
-              const page = result.success;
-              liveCursor = page.cursor;
+              const page = Option.getOrUndefined(result.success);
+              liveCursor = page?.cursor;
               step = yield* Schedule.toStep(policy);
 
               // Take `state.changed` after the page arrives, under the permit that
               // `readRemote` holds. A pass that ran while readNext was in flight has
               // already completed the snapshot's deferred, and awaiting it would read
               // again from the old offset.
-              if (page.messages.length > 0 || page.nextOffset > from) {
+              if (
+                page === undefined ||
+                page.messages.length > 0 ||
+                page.nextOffset > position(from)
+              ) {
                 const wait = yield* permit.withPermit(
                   Effect.gen(function* () {
                     if (stopped.has(id)) return Option.some(state.changed);
@@ -520,10 +569,10 @@ export const triggersOf = <B>(
             return yield* Effect.die(
               new RangeError(`Projection ${projection} has no trigger ${id}`),
             );
-          yield* transaction.withTransaction(owner.write(key, ZERO_OFFSET)).pipe(
+          yield* transaction.withTransaction(owner.write(key, START)).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
-                cursors.set(key, StreamsyOffset.make(ZERO_OFFSET));
+                cursors.set(key, START);
                 stopped.delete(id);
                 const state = remote.get(StreamId.make(id));
 

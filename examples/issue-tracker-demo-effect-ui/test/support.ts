@@ -1,7 +1,7 @@
 import { Clipboard } from "@effect/platform-browser";
 import { BunCrypto } from "@effect/platform-bun";
 import { Locator } from "effect/ui/testing";
-import { Offset, ZERO_OFFSET } from "@streamsy/core";
+import { Offset } from "@streamsy/core";
 import { Array, Effect, Layer, Record } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { PageLocation } from "../src/services.ts";
@@ -75,13 +75,16 @@ export const stamp = (): Stamp => ({
   at: "2026-10-25T12:00:00.000Z",
 });
 
+/** The offset that the seeded rows reflect. */
+const seedOffset = Offset.make("0000000000000001_0000000000000000");
+
 export const writeOffset = Offset.make("0000000000000002_0000000000000000");
 
 /** Simulated query result built from a set of State changes. */
 export const workspaceResult = (
   changes: ReadonlyArray<StateEvent>,
   pending = false,
-  offset = ZERO_OFFSET,
+  offset = seedOffset,
 ): WorkspaceResult => {
   const rows = applyChanges(emptyRows, changes);
   const workspace = workspaceView(rows);

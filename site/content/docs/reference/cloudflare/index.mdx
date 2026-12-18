@@ -172,15 +172,15 @@ At the end of each fetch and alarm turn, the object pushes the stream ids that t
 
 A push read is an internal `GET` that carries none of the client's request headers. Do not turn on live sockets for routes whose read authorization depends on the headers of each request, such as `authorization`. The upgrade passes, then the push read is refused and the socket closes with `1011`.
 
-| Close code | When                                                                |
-| ---------- | ------------------------------------------------------------------- |
-| 1000       | The stream closed, after a `control` frame with `streamClosed`      |
-| 1011       | A push read failed with another status, or a push failed            |
-| 1012       | The socket attachment has an unknown version                        |
-| 4100       | A connect passed `maxCatchUpBytes`, or a push passed `maxPushBytes` |
-| 4400       | The client sent a message other than `ping`                         |
-| 4404       | A push read answered 404                                            |
-| 4410       | A push read answered 410                                            |
+| Close code | When                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1000       | The stream closed, after a `control` frame with `streamClosed`                                                                                 |
+| 1011       | A push read failed with another status, or a push failed                                                                                       |
+| 1012       | The socket attachment has an unknown version                                                                                                   |
+| 4100       | A connect passed `maxCatchUpBytes`, a push passed `maxPushBytes`, or a [trim](/docs/streams/trim) removed messages that the socket did not get |
+| 4400       | The client sent a message other than `ping`                                                                                                    |
+| 4404       | A push read answered 404                                                                                                                       |
+| 4410       | A push read answered 410 for a removed stream                                                                                                  |
 
 ### `Cloudflare.LiveSocketOptions`
 

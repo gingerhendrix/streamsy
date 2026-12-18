@@ -15,7 +15,8 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { TransportFault } from "@streamsy/core";
-import { StreamAddress, StreamId, ZERO_OFFSET } from "@streamsy/core";
+import { StreamAddress, StreamId } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { MemoryStorage } from "@streamsy/core";
 import { Streams, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { HttpRouter } from "effect/http";
@@ -83,7 +84,8 @@ const fixture = Effect.gen(function* () {
   const results: unknown[] = [];
   results.push(yield* Streams.create(address));
   results.push(yield* Streams.create(address));
-  results.push(yield* Streams.append(address, [{ id: 1 }, { id: 2 }]));
+  results.push(yield* Streams.append(address, [{ id: 1 }, { id: 2 }], { expectedOffset: "-1" }));
+  results.push(yield* Effect.flip(Streams.append(address, [{ id: 0 }], { expectedOffset: "-1" })));
   results.push(yield* Streams.append(address, [{ id: 3 }]));
   results.push(yield* batches(Streams.read(address)));
   results.push(yield* Streams.head(address));

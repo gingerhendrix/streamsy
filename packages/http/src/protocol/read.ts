@@ -1,9 +1,8 @@
-import { Clock, Effect, Match, Option, Random } from "effect";
+import { Clock, Effect, Option, Random } from "effect";
 import { HttpServerResponse } from "effect/http";
 import type { Reader } from "@streamsy/core/protocol";
 import type { StreamsFault } from "@streamsy/core";
 import type { StreamId } from "@streamsy/core";
-import { ZERO_OFFSET } from "@streamsy/core";
 import { isStreamsyOffset } from "@streamsy/core/internal";
 import type { StartOffset } from "@streamsy/core";
 import * as Etags from "./etag-builder.ts";
@@ -26,10 +25,11 @@ const etags = Etags;
 const queryParser = readQueryParser(isStreamsyOffset);
 
 /**
- * The reply a parked long poll gives when the host drains: no messages, the
- * requested offset, and a fresh cursor. The HTTP layer turns it into the same
- * `204` as a long-poll timeout, so a client reconnects as it always does. The
- * next read, on this host or the next one, returns anything that arrived.
+ * The reply a parked long poll gives when the host drains. At an offset it has no messages and
+ * the same offset, and the HTTP layer turns it into the same `204` as a long-poll timeout, so a
+ * client reconnects as it always does. The next read, on this host or the next one, returns
+ * anything that arrived. A read from the start has no offset to return to: the first offset of a
+ * trimmed stream would give `410`. So it reads once more, and gives what it finds.
  */
 const drainReply = Effect.fn("Http.drainReply")(function* (
   reader: Reader<StreamsFault>,
@@ -37,25 +37,26 @@ const drainReply = Effect.fn("Http.drainReply")(function* (
   offset: StartOffset,
   cursor: string | undefined,
 ) {
-  const head = yield* reader.head(id);
   const now = yield* Clock.currentTimeMillis;
   const random = yield* Random.next;
+  const next = generateCursor({ now: () => now }, cursor, () => random);
 
-  // A parked read has nothing after its offset; `-1` names this server's first position.
-  const nextOffset = Match.value(offset).pipe(
-    Match.when("now", () => head.offset),
-    Match.when("-1", () => ZERO_OFFSET),
-    Match.orElse((at) => at),
-  );
+  if (offset === "-1") {
+    const page = yield* reader.read(id, { offset, touch: false });
+
+    return { ...page, timedOut: page.messages.length === 0, cursor: next } satisfies ReadNextResult;
+  }
+
+  const head = yield* reader.head(id);
 
   return {
     contentType: head.contentType,
     messages: [],
-    nextOffset,
+    nextOffset: offset === "now" ? head.offset : offset,
     upToDate: true,
     closed: false,
     timedOut: true,
-    cursor: generateCursor({ now: () => now }, cursor, () => random),
+    cursor: next,
   } satisfies ReadNextResult;
 });
 
@@ -91,7 +92,7 @@ export const read = Effect.fn("Http.read")(function* (
   id: StreamId,
   url: URL,
   requestHeaders: Headers,
-  cacheControl: string,
+  visibility: "private" | "public",
   sseDeadlineMs?: number,
 ): Effect.fn.Return<
   Response | HttpServerResponse.HttpServerResponse,
@@ -125,13 +126,13 @@ export const read = Effect.fn("Http.read")(function* (
   const signal = yield* Effect.serviceOption(ShutdownSignal);
 
   if (query.live === "sse" && offset) {
-    const meta = yield* reader.head(id);
+    // Before the `200`, so that a failure such as `OffsetGone` gives its own status.
+    const first = yield* reader.read(id, { offset, touch });
 
     return sse(
       reader,
       id,
-      meta.contentType,
-      offset === "now" ? meta.offset : offset,
+      first,
       query.cursor,
       sseDeadlineMs,
       Option.getOrUndefined(signal),
@@ -152,7 +153,7 @@ export const read = Effect.fn("Http.read")(function* (
 
   if (result.closed) headers.set("stream-closed", "true");
 
-  if (live || result.upToDate) headers.set("stream-up-to-date", "true");
+  if (result.upToDate) headers.set("stream-up-to-date", "true");
 
   if (live && !result.closed && result.cursor !== undefined)
     headers.set("stream-cursor", result.cursor);
@@ -170,6 +171,11 @@ export const read = Effect.fn("Http.read")(function* (
 
     result.closed,
   );
+
+  const cacheControl =
+    offset === undefined || offset === "-1"
+      ? responses.startCacheControl(visibility)
+      : responses.cacheControlForVisibility(visibility);
 
   const literalNow = live && query.offset === "now";
   headers.set("cache-control", literalNow ? "no-store" : cacheControl);

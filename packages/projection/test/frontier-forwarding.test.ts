@@ -1,6 +1,7 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { DurableState, Frontier, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams } from "@streamsy/core/protocol";
 import { Projection } from "@streamsy/projection";
 import { memoryHost } from "./support/memory-host.ts";

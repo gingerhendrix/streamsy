@@ -5,6 +5,8 @@ description: Reference for the storage contract in @streamsy/core. A storage hos
 
 ```ts
 import {
+  HeadMessage,
+  HeadMessages,
   Mutation,
   MutationApplied,
   MutationRejected,
@@ -179,7 +181,7 @@ same<StorageShape, Core.StorageShape>(true);
 
 `mutate` fails with `MutationRejected` when a precondition of an operation does not hold, and it then writes nothing. `mutate` dies when a mutation has two operations on the same stream. When `capabilities.atomicScope` is `stream`, it also dies for a mutation with more than one stream.
 
-`committed` creates the subscription before it returns, so the subscription receives each commit after that point. Each item holds the ids that a commit created, appended to, or deleted, and it arrives after that commit. A rolled-back mutation publishes nothing. The subscription has no replay and shows only commits in this process, not commits by another process on the same database. The subscription ends when its scope closes.
+`committed` creates the subscription before it returns, so the subscription receives each commit after that point. Each item holds the ids that a commit created, appended to, or deleted, and it arrives after that commit. A `ReplacePrefix` publishes nothing, because it does not move the tail. A rolled-back mutation publishes nothing. The subscription has no replay and shows only commits in this process, not commits by another process on the same database. The subscription ends when its scope closes.
 
 An item has no order against the projection runs that [`Projection.attach`](/docs/projections/attach) starts. The commit is visible to readers before its item is published, and each subscriber takes items on its own fiber, so a run can read the commit and finish before another subscriber receives the item for that commit. To learn whether a projection has processed a commit, use `Projection.lag` or `Projection.caughtUp`, not the arrival of an item.
 
@@ -262,6 +264,17 @@ type Operation =
       readonly streamId: StreamId;
       readonly reason: "delete" | "expiry";
       readonly expectedExpiresAtMs?: number;
+    }
+  | {
+      readonly _tag: "ReplacePrefix";
+      readonly streamId: StreamId;
+      readonly through: StreamsyOffset;
+      readonly expectedCreatedAt: number;
+      readonly expectedHorizon?: StreamsyOffset;
+      readonly head: ReadonlyArray<
+        | { readonly _tag: "Copy"; readonly offset: StreamsyOffset }
+        | { readonly _tag: "Write"; readonly data: Uint8Array }
+      >;
     };
 // ---cut-after---
 same<Operation, Core.Operation>(true);
@@ -269,11 +282,29 @@ same<Operation, Core.Operation>(true);
 
 `Operation` is a step of a `Mutation`. Build one with [`Operations`](#operations).
 
-- `Create` stores `record` and `initialMessages`. It fails with `exists` when the stream exists. With `forkSource`, it fails with `fork-source-gone` when the source is missing, deleted, or has a tail before `liveAtOffset`.
+- `Create` stores `record` and `initialMessages`. It fails with `exists` when the stream exists. With `forkSource`, it fails with `fork-source-gone` when the source is missing, deleted, or has a tail before `liveAtOffset`, and with `forked` when the source was trimmed or compacted.
 - `Append` stores `messages` and applies `patch` to the record. It checks each precondition that it carries. `expectedOffset` must equal the tail, `expectedClosed` must equal `closed`, and `producer.expected` must equal the stored producer state.
 - `Delete` removes the stream. On a `chain` adapter, a stream with live forks becomes soft-deleted instead. With the `reason` `expiry`, it fails with `expiry-mismatch` unless `expectedExpiresAtMs` equals the stored deadline.
+- `ReplacePrefix` removes the messages at or below `through` and stores `head` in their place. [`compact`](/docs/streams/compact) and [`trim`](/docs/streams/trim) use it. It sets the `horizon` of the record to the trim point of `through`, for a compact as for a trim. `Copy` copies a stored message byte for byte, and `Write` stores new bytes. See [Replace a prefix](/docs/storage/adapter#replace-a-prefix).
 
-An `Append` or a `Delete` fails with `not-found` when no stream has the id, and with `gone` when the stream is soft-deleted.
+An `Append`, a `Delete`, or a `ReplacePrefix` fails with `not-found` when no stream has the id, and with `gone` when the stream is soft-deleted.
+
+### `HeadMessage`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { StreamsyOffset } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type HeadMessage =
+  | { readonly _tag: "Copy"; readonly offset: StreamsyOffset }
+  | { readonly _tag: "Write"; readonly data: Uint8Array };
+// ---cut-after---
+same<HeadMessage, Core.HeadMessage>(true);
+```
+
+`HeadMessage` is one message of the `head` of a `ReplacePrefix`. `Copy` names a stored message at or below `through`, and storage copies it byte for byte. `Write` holds the bytes of a new message.
 
 ### `ProducerPrecondition`
 
@@ -307,12 +338,13 @@ type OperationResult =
   | { readonly _tag: "Created"; readonly record: StreamRecord }
   | { readonly _tag: "Appended"; readonly record: StreamRecord }
   | { readonly _tag: "Purged"; readonly record: StreamRecord }
-  | { readonly _tag: "SoftDeleted"; readonly record: StreamRecord };
+  | { readonly _tag: "SoftDeleted"; readonly record: StreamRecord }
+  | { readonly _tag: "PrefixReplaced"; readonly record: StreamRecord; readonly removed: number };
 // ---cut-after---
 same<OperationResult, Core.OperationResult>(true);
 ```
 
-`OperationResult` is the result of an applied operation. `record` is the record after the operation. A `Delete` gives `Purged` when the adapter removed the stream, and `SoftDeleted` when the stream stays for its forks.
+`OperationResult` is the result of an applied operation. `record` is the record after the operation. A `Delete` gives `Purged` when the adapter removed the stream, and `SoftDeleted` when the stream stays for its forks. `removed` of a `ReplacePrefix` is the number of messages that it removed.
 
 ### `MutationApplied`
 
@@ -352,7 +384,10 @@ interface MutationRejected {
     | "not-found"
     | "gone"
     | "fork-source-gone"
-    | "expiry-mismatch";
+    | "expiry-mismatch"
+    | "unknown-offset"
+    | "forked"
+    | "changed";
   readonly record: Option.Option<StreamRecord>;
 }
 // ---cut-after---
@@ -361,18 +396,21 @@ same<MutationRejected, Fields<Core.MutationRejected>>(true);
 
 `mutate` fails with `MutationRejected` when a precondition does not hold. `MutationRejected` is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. `index` is the position of the failed operation, and `record` is the stored record of its stream, or `None` when the stream does not exist.
 
-| Reason             | When                                                  |
-| ------------------ | ----------------------------------------------------- |
-| `offset`           | The tail is not `expectedOffset`                      |
-| `closed`           | `closed` on the stream is not `expectedClosed`        |
-| `producer`         | The stored producer state is not `producer.expected`  |
-| `exists`           | A `Create` found a stream with the id                 |
-| `not-found`        | An `Append` or a `Delete` named a missing stream      |
-| `gone`             | An `Append` or a `Delete` named a soft-deleted stream |
-| `fork-source-gone` | A `Create` named a fork source that it cannot use     |
-| `expiry-mismatch`  | An expiry `Delete` found another deadline             |
+| Reason             | When                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `offset`           | The tail is not `expectedOffset`                                                                                 |
+| `closed`           | `closed` on the stream is not `expectedClosed`                                                                   |
+| `producer`         | The stored producer state is not `producer.expected`                                                             |
+| `exists`           | A `Create` found a stream with the id                                                                            |
+| `not-found`        | An `Append` or a `Delete` named a missing stream                                                                 |
+| `gone`             | An `Append` or a `Delete` named a soft-deleted stream                                                            |
+| `fork-source-gone` | A `Create` named a fork source that it cannot use                                                                |
+| `expiry-mismatch`  | An expiry `Delete` found another deadline                                                                        |
+| `unknown-offset`   | A `ReplacePrefix` found no message at `through`                                                                  |
+| `forked`           | A `ReplacePrefix` named a fork or a fork source, or a `Create` named a fork source that was trimmed or compacted |
+| `changed`          | A `ReplacePrefix` found another `createdAt` or `horizon`, or a message to copy is missing                        |
 
-A protocol append that meets `MutationRejected` reads the record again and plans its write again. It fails with `StreamBusy` after 64 attempts. A `create` that meets `exists` answers from the stored record.
+A protocol append that meets `MutationRejected` reads the record again and plans its write again. It fails with `StreamBusy` after 64 attempts. A `create` that meets `exists` answers from the stored record. A `compact` or a `trim` that meets `changed` makes a new plan, and fails with `StreamBusy` after 5 attempts.
 
 ## Constructors
 
@@ -429,3 +467,19 @@ same<typeof Mutations, typeof Core.Mutations>(true);
 ```
 
 `Mutations` holds the `Applied` constructor of `MutationApplied`, and `$is` and `$match`. It does not validate.
+
+### `HeadMessages`
+
+```ts
+// ---cut-start---
+import type { Data } from "effect";
+import type * as Core from "@streamsy/core";
+import type { HeadMessage } from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+declare const HeadMessages: Data.TaggedEnum.Constructor<HeadMessage>;
+// ---cut-after---
+same<typeof HeadMessages, typeof Core.HeadMessages>(true);
+```
+
+`HeadMessages` holds the `Copy` and `Write` constructors of `HeadMessage`, and `$is` and `$match`. It does not validate.

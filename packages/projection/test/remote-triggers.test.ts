@@ -1,6 +1,17 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Scope } from "effect";
+import {
+  Array,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   InvalidReadRequest,
@@ -8,13 +19,14 @@ import {
   DurableState,
   MemoryStorage,
   Offset,
+  OffsetGone,
   StorageFault,
   StreamId,
   Streamsy,
   Frontier,
   TransportFault,
-  ZERO_OFFSET,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol } from "@streamsy/core/protocol";
 import { BunStorage } from "@streamsy/storage/bun";
 import { CheckpointStore, Projection } from "@streamsy/projection";
@@ -107,11 +119,21 @@ const cursorKey = (projection: string, generation = 1) =>
     Wake.address({}).id,
   ]);
 
+const offsetAt = (sequence: number) =>
+  Offset.make(`${String(sequence).padStart(16, "0")}_${"0".repeat(16)}`);
+
 const offline = new TransportFault({
   operation: "test.remote",
   reason: "request",
   message: "owner B offline",
 });
+
+const offsetGone = (id: StreamId) =>
+  new OffsetGone({
+    id,
+    offset: Offset.make(ZERO_OFFSET),
+    earliest: Offset.make("0000000000000009_0000000000000000"),
+  });
 
 for (const [label, local] of [
   ["memory", memoryHost()],
@@ -290,7 +312,7 @@ for (const [label, local] of [
     }),
   );
 
-  it.effect(`${label}: rescan waits for an in-flight remote page and persists zero`, () =>
+  it.effect(`${label}: rescan waits for an in-flight remote page and persists "-1"`, () =>
     Effect.gen(function* () {
       const wake = (yield* Wake).singleton;
       yield* wake.create();
@@ -326,12 +348,26 @@ for (const [label, local] of [
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(read);
       yield* Fiber.join(reset);
-      expect(yield* (yield* currentRecords).read(cursorKey("race"))).toEqual(
-        Option.some(ZERO_OFFSET),
-      );
+      expect(yield* (yield* currentRecords).read(cursorKey("race"))).toEqual(Option.some("-1"));
       expect(yield* triggers.next).toBe(true);
     }),
   );
+
+  for (const saved of ["-1", ZERO_OFFSET])
+    it.effect(`${label}: a saved remote trigger cursor of ${saved} reads from the start`, () =>
+      Effect.gen(function* () {
+        yield* (yield* Wake).singleton.create();
+        const { offset } = yield* request("one");
+        const records = yield* currentRecords;
+        const key = cursorKey(`saved-${saved}`);
+        yield* records.write(key, saved);
+        const marks = yield* currentMarks;
+        const triggers = yield* triggersOf(`saved-${saved}`, 1, [Wake], match, marks);
+        yield* triggers.readRemote;
+        expect((yield* marks.summary(`saved-${saved}`, 0)).fresh).toBe(1);
+        expect(yield* records.read(key)).toEqual(Option.some(offset));
+      }),
+    );
 
   it.effect(
     `${label}: remote pages use page cursors outside the local transaction; next reads no network`,
@@ -542,7 +578,14 @@ const it = {
     }),
   );
 
-  for (const fault of ["decode", "cursor", "request"] as const) {
+  const stopReasons = {
+    decode: "DecodeFault",
+    cursor: "DecodeFault",
+    request: "InvalidSource",
+    offset: "HistoryUnavailable",
+  } as const;
+
+  for (const fault of ["decode", "cursor", "request", "offset"] as const) {
     it.effect(
       `${fault} faults stop only that remote trigger; rescan and retry clear the stop`,
       () =>
@@ -568,18 +611,20 @@ const it = {
                 read: (id, options) =>
                   broken && fault === "request"
                     ? Effect.fail(new InvalidReadRequest({ id, message: "bad request" }))
-                    : wake.wire.read(id, options).pipe(
-                        Effect.map((page) =>
-                          !broken
-                            ? page
-                            : {
-                                ...page,
-                                ...(fault === "cursor"
-                                  ? { nextOffset: "invalid" }
-                                  : { messages: [{ data: new TextEncoder().encode("{}") }] }),
-                              },
+                    : broken && fault === "offset"
+                      ? Effect.fail(offsetGone(id))
+                      : wake.wire.read(id, options).pipe(
+                          Effect.map((page) =>
+                            !broken
+                              ? page
+                              : {
+                                  ...page,
+                                  ...(fault === "cursor"
+                                    ? { nextOffset: "invalid" }
+                                    : { messages: [{ data: new TextEncoder().encode("{}") }] }),
+                                },
+                          ),
                         ),
-                      ),
               },
             }),
           );
@@ -592,7 +637,7 @@ const it = {
           ).toBe(true);
           expect((yield* registry.status)[0]!.triggers[0]!.failure).toMatchObject({
             value: {
-              reason: Option.some(fault === "request" ? "InvalidSource" : "DecodeFault"),
+              reason: Option.some(stopReasons[fault]),
               isRetryable: false,
             },
           });
@@ -621,6 +666,182 @@ const it = {
         }),
     );
   }
+
+  it.effect("a remote trigger that a trim passed saves the start and reads again, once", () =>
+    Effect.gen(function* () {
+      const wake = (yield* Wake).singleton;
+      yield* wake.create();
+      const records = yield* currentRecords;
+      const reads: Array<string> = [];
+      let isOffline = false;
+
+      const triggers = yield* triggersOf("trimmed", 1, [Wake], match, yield* currentMarks).pipe(
+        Effect.provideService(Wake, {
+          owner: wake.owner,
+          singleton: wake,
+          wire: {
+            ...wake.wire,
+            read: (id, options) => {
+              const offset = options?.offset ?? "-1";
+              reads.push(offset);
+
+              return isOffline && offset === "-1"
+                ? Effect.fail(
+                    new StorageFault({ operation: "read", message: "offline", isRetryable: true }),
+                  )
+                : wake.wire.read(id, options);
+            },
+          },
+        }),
+      );
+
+      const saved = records.read(cursorKey("trimmed"));
+
+      const through = (sequence: number) =>
+        wake.wire.trim(Wake.address({}).id, { through: offsetAt(sequence) });
+
+      yield* request("one");
+      yield* triggers.readRemote;
+      expect(yield* saved).toEqual(Option.some(offsetAt(1)));
+      yield* request("two");
+      yield* request("three");
+      yield* through(2);
+
+      // The read from the start fails: the start is saved, and the next pass goes on there.
+      reads.length = 0;
+      isOffline = true;
+      expect((yield* Effect.result(triggers.readRemote))._tag).toBe("Failure");
+      expect(yield* saved).toEqual(Option.some("-1"));
+      isOffline = false;
+      yield* triggers.readRemote;
+      expect(yield* saved).toEqual(Option.some(offsetAt(3)));
+      expect(reads).toEqual([offsetAt(1), "-1", "-1"]);
+
+      // With nothing left, the cursor moves to the tail, and each pass then reads once.
+      yield* request("four");
+      yield* through(4);
+      reads.length = 0;
+
+      for (let pass = 0; pass < 5; pass++) yield* triggers.readRemote;
+      expect(yield* saved).toEqual(Option.some(offsetAt(4)));
+      expect(reads).toEqual([offsetAt(3), "-1", ...Array.makeBy(4, () => offsetAt(4))]);
+      expect(triggers.status()[0]?.failure).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("a follower behind a trim restarts its trigger and does not loop", () =>
+    Effect.gen(function* () {
+      const wake = (yield* Wake).singleton;
+      yield* wake.create();
+
+      for (const id of ["one", "two", "three"]) yield* source(id);
+      const trimmed = yield* Deferred.make<void>();
+      const reads: Array<string> = [];
+      const seen: Array<string> = [];
+      const projection = declaration("trimmed-follower", seen);
+      yield* request("one");
+      yield* Layer.build(Projection.attach(projection, { durable: true, triggers: [Wake] })).pipe(
+        Effect.provideService(Wake, {
+          owner: wake.owner,
+          singleton: wake,
+          wire: {
+            ...wake.wire,
+            read: (id, options) => {
+              reads.push(options?.offset ?? "-1");
+
+              return wake.wire.read(id, options);
+            },
+            // Hold the wait, so that the trim commits before the follower sees the appends.
+            readNext: (id, options) =>
+              Effect.andThen(Deferred.await(trimmed), wake.wire.readNext(id, options)),
+          },
+        }),
+      );
+      yield* eventually(
+        Effect.sync(() => seen.length),
+        (n) => n === 1,
+      );
+      yield* request("two");
+      yield* request("three");
+      yield* wake.wire.trim(Wake.address({}).id, { through: offsetAt(2) });
+      reads.length = 0;
+      yield* Deferred.succeed(trimmed, undefined);
+      yield* eventually(
+        Effect.sync(() => seen.length),
+        (n) => n === 2,
+      );
+      // The trim removed the row of `two`, so nothing wakes that binding.
+      expect(seen).toEqual(["one", "three"]);
+      const registry = yield* Projection.Registry;
+      expect((yield* registry.status)[0]!.triggers[0]!.failure).toEqual(Option.none());
+      yield* TestClock.adjust("10 minutes");
+      expect(Array.filter(reads, (offset) => offset === "-1")).toHaveLength(1);
+      expect(yield* (yield* currentRecords).read(cursorKey(projection.id))).toEqual(
+        Option.some(offsetAt(3)),
+      );
+    }),
+  );
+
+  it.effect("a remote reader that loses the start as well stops its trigger", () =>
+    Effect.gen(function* () {
+      const wake = (yield* Wake).singleton;
+      yield* wake.create();
+      yield* source("one");
+      yield* request("one");
+      const trimmed = yield* Deferred.make<void>();
+      let isTrimmed = false;
+      let failed = 0;
+      const seen: Array<string> = [];
+      const projection = declaration("follower-offset-gone", seen);
+      yield* Layer.build(Projection.attach(projection, { durable: true, triggers: [Wake] })).pipe(
+        Effect.provideService(Wake, {
+          owner: wake.owner,
+          singleton: wake,
+          wire: {
+            ...wake.wire,
+            read: (id, options) =>
+              Effect.suspend(() =>
+                isTrimmed ? Effect.fail(offsetGone(id)) : wake.wire.read(id, options),
+              ),
+            readNext: (id) =>
+              Effect.andThen(
+                Deferred.await(trimmed),
+                Effect.suspend(() => {
+                  failed += 1;
+
+                  return Effect.fail(offsetGone(id));
+                }),
+              ),
+          },
+        }),
+      );
+      const registry = yield* Projection.Registry;
+      const records = yield* currentRecords;
+      yield* eventually(
+        Effect.sync(() => seen.length),
+        (n) => n === 1,
+      );
+      const saved = yield* records.read(cursorKey(projection.id));
+      expect(Option.isSome(saved)).toBe(true);
+
+      isTrimmed = true;
+      yield* Deferred.succeed(trimmed, undefined);
+
+      const status = yield* eventually(registry.status, (s) =>
+        Option.isSome(s[0]!.triggers[0]!.failure),
+      );
+
+      expect(status[0]!.triggers[0]!.failure).toMatchObject({
+        value: { reason: Option.some("HistoryUnavailable"), isRetryable: false },
+      });
+      // A wait that parked before the first pass fails at an old cursor, so it counts too.
+      const before = failed;
+      yield* TestClock.adjust("10 minutes");
+      expect(failed).toBe(before);
+      // It saved the start and read once more before it stopped.
+      expect(yield* records.read(cursorKey(projection.id))).toEqual(Option.some("-1"));
+    }),
+  );
 
   it.effect(
     "a failing remote still attempts later remote pages; gone streams keep their cursor",

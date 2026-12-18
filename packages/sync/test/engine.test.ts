@@ -688,7 +688,7 @@ test("13: a write the projection ignores rolls back when the frontier passes it,
     }),
   ));
 
-test("14: a reset or a snapshot on the server stream removes rows it does not name, under pending writes", () =>
+test("14: a reset or a snapshot on the server stream removes rows it does not name and drops pending writes", () =>
   run(
     Effect.gen(function* () {
       const s = yield* setup("s14");
@@ -708,7 +708,7 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
           return yield* s.source.until((c) => Offset.compare(c.offset, appended.offset) >= 0);
         });
 
-      // a. reset. i1 is not written again. A pending update of i1 is skipped; a pending insert of i3 stays.
+      // a. reset. i1 is not written again. The pending update of i1 and the pending insert of i3 drop.
       yield* s.source.apply("t1", [Optimistic.update("issue", "i1", { title: "mine" })]);
       yield* s.source.apply("t2", [Optimistic.upsert("issue", issue("i3", "p1"))]);
       expect(summary(s.now().rows).issues).toEqual([
@@ -723,15 +723,16 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
         issueEntry(issue("i2", "p1", "in_progress"), "rebuild"),
       ]);
 
-      expect(summary(a.rows).issues).toEqual(["i2:i2:in_progress", "i3:i3:open"]);
-      expect(summary(a.rows).countByProject).toEqual({ p1: 2 });
-      expect(a.skipped).toEqual(["t1"]);
+      expect(summary(a.rows).issues).toEqual(["i2:i2:in_progress"]);
+      expect(summary(a.rows).countByProject).toEqual({ p1: 1 });
+      expect(a.skipped).toEqual([]);
+      // Both requests are still in flight, so both mutations wait for their answer.
       expect(a.pending).toEqual(["t1", "t2"]);
       // The reset cleared the frontier row with the other rows.
       expect(a.frontier.size).toBe(0);
       const resetStep = last(s.source.stats.transitions);
-      // One compensating delete for i1. p1 and i2 are named again with equal rows, so they are suppressed.
-      expect(resetStep).toMatchObject({ server: 2, suppressed: 2, written: 1, compensating: 1 });
+      // A compensating delete for each of i1 and i3. p1 and i2 are named again with equal rows, so they are suppressed.
+      expect(resetStep).toMatchObject({ server: 2, suppressed: 2, written: 2, compensating: 2 });
       // b. snapshot. o1 arrives, then a snapshot that names only p1 and i2 removes it without a delete.
       yield* rebuild([issueEntry(issue("o1", "p1"), "other")]);
       expect(summary(s.now().rows).issues).toContain("o1:o1:open");
@@ -743,7 +744,7 @@ test("14: a reset or a snapshot on the server stream removes rows it does not na
         DurableState.snapshotEnd(),
       ]);
 
-      expect(summary(b.rows).issues).toEqual(["i2:i2:in_progress", "i3:i3:open"]);
+      expect(summary(b.rows).issues).toEqual(["i2:i2:in_progress"]);
       yield* s.source.reject("t1");
       yield* s.source.reject("t2");
       expect(summary(s.now().rows).issues).toEqual(["i2:i2:in_progress"]);

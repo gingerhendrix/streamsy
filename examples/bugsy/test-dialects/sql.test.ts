@@ -11,7 +11,7 @@
 import { describe, expect, test } from "vitest";
 import { MysqlClient } from "@effect/sql-mysql2";
 import { PgClient } from "@effect/sql-pg";
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Array, Config, Effect, Layer, Option, Random, Redacted, type Scope } from "effect";
 import { Reactivity } from "effect/reactivity";
@@ -157,7 +157,7 @@ const scenario = Effect.gen(function* () {
       DurableState.changes(
         users,
         [DurableState.upsert("user", ada), DurableState.upsert("user", { ...ada, name: "Ada L." })],
-        { txid: ZERO_OFFSET },
+        { txid: "seed" },
       ),
     );
   yield* Projection.run(rows);

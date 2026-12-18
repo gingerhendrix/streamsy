@@ -63,12 +63,13 @@ export const upToDate = (response: HttpResponse): boolean =>
 /** The protocol emits a cursor only while a live read can be resumed. */
 export const cursor = (response: HttpResponse): string => header(response, "stream-cursor") ?? "";
 
-export const optionalOffset = (
+const offsetHeader = (
   operation: string,
   response: HttpResponse,
+  name: "stream-next-offset" | "stream-earliest-offset",
 ): Effect.Effect<Offset | undefined, TransportFault> => {
   // Offsets are opaque, so any non-empty, non-sentinel value from any Durable Streams server passes.
-  const value = header(response, "stream-next-offset");
+  const value = header(response, name);
 
   if (value === undefined) return Effect.as(Effect.void, undefined);
 
@@ -77,7 +78,7 @@ export const optionalOffset = (
       failure(
         operation,
         "response",
-        `Invalid stream-next-offset header: ${value}`,
+        `Invalid ${name} header: ${value}`,
         undefined,
         response.status,
       ),
@@ -85,6 +86,19 @@ export const optionalOffset = (
 
   return Effect.succeed(value);
 };
+
+export const optionalOffset = (
+  operation: string,
+  response: HttpResponse,
+): Effect.Effect<Offset | undefined, TransportFault> =>
+  offsetHeader(operation, response, "stream-next-offset");
+
+/** The trim point on a `410` of a read. Absent when the stream was deleted. */
+export const earliestOffset = (
+  operation: string,
+  response: HttpResponse,
+): Effect.Effect<Offset | undefined, TransportFault> =>
+  offsetHeader(operation, response, "stream-earliest-offset");
 
 export const offset = (
   operation: string,

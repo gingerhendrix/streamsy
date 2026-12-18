@@ -8,3 +8,7 @@ export function forCatchUp(
 
   return `"${btoa(pathname)}:${startOffset}:${nextOffset}${closedSuffix}"`;
 }
+
+/** The ETag of a `snapshot=materialized` response at offset `at`. */
+export const forSnapshot = (pathname: string, at: string): string =>
+  `"${btoa(pathname)}:snapshot:${at}"`;

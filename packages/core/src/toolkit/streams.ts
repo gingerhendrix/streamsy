@@ -21,10 +21,12 @@ import type {
   StreamNotFound,
   StreamGone,
   InvalidReadRequest,
+  OffsetGone,
   NotSupported,
   CreateError,
   HeadError,
   RemoveError,
+  TrimError,
 } from "../protocol/errors.ts";
 import type {
   AppendCallOptions,
@@ -48,6 +50,7 @@ export type ReadFailure =
   | StreamNotFound
   | StreamGone
   | InvalidReadRequest
+  | OffsetGone
   | StreamsFault
   | DecodeFault;
 
@@ -60,6 +63,8 @@ export type CreateFailure = CreateError | StreamsFault;
 export type HeadFailure = HeadError | StreamsFault;
 
 export type RemoveFailure = RemoveError | StreamsFault;
+
+export type TrimFailure = TrimError | StreamsFault;
 
 /**
  * One page of a read. A batch is the unit of a read because it holds the offset: pass `offset`

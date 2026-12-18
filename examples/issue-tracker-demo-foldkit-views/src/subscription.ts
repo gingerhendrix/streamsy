@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each subscription owns its remote client and heap. */
-import { Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { Streamsy } from "@streamsy/core";
 import { RemoteStreams } from "@streamsy/http";
 import { Array, Effect, Layer, Queue, Record, Schema, Stream, Struct } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -63,12 +63,12 @@ export const workspaceMessages = (workspaceId: string, baseUrl: string) =>
 
       yield* live.snapshots.pipe(
         Stream.map(({ rows, offsets, caughtUp }) => {
-          // "-1" means the view has read nothing yet. The model starts at the zero offset.
+          // "-1" means the view has read nothing yet.
           const offset = offsets[Workspaces.key] ?? "-1";
 
           return Message.ReceivedViews({
             caughtUp,
-            offset: offset === "-1" ? ZERO_OFFSET : offset,
+            offset,
             rows: {
               projects: byId(rows.projects),
               issues: byId(

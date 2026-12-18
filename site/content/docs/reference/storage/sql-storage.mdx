@@ -65,13 +65,15 @@ import { shop } from "./streams.ts";
 const storage = SqlStorage.layer(shop, { client: makeClient });
 ```
 
-Building the Layer migrates the database to storage schema version 3 on SQLite and Postgres, and version 4 on MySQL. SQLite and Postgres run their migrations in one transaction. Postgres first takes an advisory lock so concurrent hosts migrate one at a time. MySQL commits each DDL statement separately. The migration waits up to 30 seconds for `GET_LOCK` on one connection and checks `information_schema.columns` under that lock to resume an interrupted column addition.
+Building the Layer migrates the database to storage schema version 4 on SQLite and Postgres, and version 5 on MySQL. SQLite and Postgres run their migrations in one transaction. Postgres first takes an advisory lock so concurrent hosts migrate one at a time. MySQL commits each DDL statement separately. The migration waits up to 30 seconds for `GET_LOCK` on one connection and checks `information_schema.columns` under that lock to resume an interrupted column addition.
 
 Schema version 2 introduces `streamsy_projection_pending`. Version 3 adds `stopped`, `failed_at`, `failure_reason`, `failure_message`, and nullable `wake_at`. The automatic upgrade from version 2 preserves pending work and backoff. Existing marks start with `stopped: false` and no recorded failure or wake. A release that supports only schema version 2 cannot reopen the upgraded database.
 
 Before you open a MySQL database with storage that upgrades it to version 4, stop every 0.13.0 process. Storage that supports only schema version 3 rejects the upgraded database. An older process that stays connected can delete a long pending mark without running its binding.
 
-Version 4 adds `streamsy_owner_records.full_key` and `streamsy_projection_pending.full_params`. New writes store the original owner key and encoded pending mark params in those columns, so listing and mark reads can return the original strings. MySQL durable projection ids are limited to 255 Unicode code points.
+On MySQL, version 4 adds `streamsy_owner_records.full_key` and `streamsy_projection_pending.full_params`. New writes store the original owner key and encoded pending mark params in those columns, so listing and mark reads can return the original strings. MySQL durable projection ids are limited to 255 Unicode code points.
+
+The last step, version 4 on SQLite and Postgres and version 5 on MySQL, adds the nullable column `streamsy_streams.horizon`. It holds the point that a [trim](/docs/streams/trim) cut the stream at. Existing streams have none, and no data changes. A release without this step cannot open the upgraded database, so update every process that uses the database. Stop the older MySQL processes before the upgrade.
 
 The build fails with a [`StorageFault`](/docs/reference/core/faults#storagefault) in these cases:
 

@@ -2,14 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { Array, Effect, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import {
-  DurableState,
-  MemoryStorage,
-  StreamId,
-  Streamsy,
-  Frontier,
-  ZERO_OFFSET,
-} from "@streamsy/core";
+import { DurableState, MemoryStorage, StreamId, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { routes } from "../../src/adapter.ts";
 import { RemoteStreams } from "../../src/index.ts";

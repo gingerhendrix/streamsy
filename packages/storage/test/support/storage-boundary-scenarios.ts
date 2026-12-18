@@ -6,11 +6,11 @@ import { Array, Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stre
 import {
   StreamsyOffset,
   StreamId,
-  ZERO_OFFSET,
   type Mutation,
   type StreamRecord,
   type StorageShape,
 } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Protocol, StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { SqlClient } from "effect/sql";
 import type { BoundaryTestProbe } from "../../src/boundary.ts";

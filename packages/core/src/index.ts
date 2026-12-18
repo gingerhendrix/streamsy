@@ -25,8 +25,6 @@ export {
   InvalidStreamParams,
 } from "./fault.ts";
 
-export { ZERO_OFFSET } from "./offset/index.ts";
-
 export * from "./storage/index.ts";
 
 export type {
@@ -34,12 +32,20 @@ export type {
   ProducerOptions,
   AppendOptions,
   AppendCallOptions,
+  TrimOptions,
+  ReplaceOptions,
   ReadOptions,
   ReadNextOptions,
   StartOffset,
 } from "./protocol/options.ts";
 
-export type { ReadMessage, ReadResult, ReadNextResult, HeadResult } from "./protocol/results.ts";
+export type {
+  ReadMessage,
+  ReadResult,
+  ReadNextResult,
+  HeadResult,
+  TrimResult,
+} from "./protocol/results.ts";
 
 export { CreateResult, AppendResult } from "./protocol/results.ts";
 
@@ -66,6 +72,7 @@ export type {
   CreateFailure,
   HeadFailure,
   RemoveFailure,
+  TrimFailure,
 } from "./toolkit/streams.ts";
 
 export * as Streamsy from "./streamsy.ts";

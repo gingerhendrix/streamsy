@@ -2,7 +2,7 @@ import type { StreamsFault } from "@streamsy/core";
 import { Array, Clock, Effect, Random, Record, Stream } from "effect";
 import { HttpServerResponse } from "effect/http";
 import type { Reader } from "@streamsy/core/protocol";
-import type { StartOffset } from "@streamsy/core";
+import type { Offset, ReadResult } from "@streamsy/core";
 import type { StreamId } from "@streamsy/core";
 import { generateCursor } from "@streamsy/core/internal";
 import * as SseEvents from "./sse-event-encoder.ts";
@@ -23,17 +23,21 @@ export function jitterDeadline(deadlineMs: number, r: number): number {
   return Math.round(deadlineMs * (1 - DEADLINE_JITTER + 2 * DEADLINE_JITTER * r));
 }
 
-/** Pull-based batches are unbounded in message count, like readNext and toolkit follow. */
+/**
+ * `first` is the first read of the body, which the caller makes before it answers `200`. Later
+ * batches are unbounded in message count, like readNext and toolkit follow.
+ */
 export function sse(
   reader: Reader<StreamsFault>,
   id: StreamId,
-  contentType: string,
-  offset: StartOffset,
+  first: ReadResult,
   cursor?: string,
   deadlineMs = 60_000,
   signal?: ShutdownSignalService,
   touch?: boolean,
 ) {
+  const { contentType } = first;
+
   const encoding = {
     isJson: contentType.toLowerCase().startsWith("application/json"),
     isText: contentType.toLowerCase().startsWith("text/"),
@@ -44,15 +48,13 @@ export function sse(
 
   const frames = Stream.suspend(() => {
     let initial = true;
-    let currentOffset: StartOffset = offset;
+    let currentOffset: Offset = first.nextOffset;
     let currentCursor = cursor;
 
     return Stream.fromEffectRepeat(
       Effect.gen(function* () {
         const result = initial
-          ? yield* reader
-              .read(id, { offset: currentOffset, touch })
-              .pipe(Effect.map((batch) => ({ ...batch, cursor: undefined })))
+          ? { ...first, cursor: undefined }
           : yield* reader.readNext(id, { offset: currentOffset, cursor: currentCursor, touch });
 
         if (initial) {
@@ -80,6 +82,8 @@ export function sse(
         Effect.catchTags({
           StreamNotFound: () => Effect.succeed({ frames: [], done: true }),
           StreamGone: () => Effect.succeed({ frames: [], done: true }),
+          // The client reconnects at the same offset and gets the 410.
+          OffsetGone: () => Effect.succeed({ frames: [], done: true }),
           NotSupported: () => Effect.succeed({ frames: [], done: true }),
         }),
       ),

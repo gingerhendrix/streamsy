@@ -4,8 +4,8 @@ import { it } from "@effect/vitest";
 import { Array, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
-import { OWNER_RECORDS_LIST_UNSUPPORTED, newOwnerId } from "@streamsy/core/internal";
+import { StorageFault, Streamsy } from "@streamsy/core";
+import { OWNER_RECORDS_LIST_UNSUPPORTED, newOwnerId, ZERO_OFFSET } from "@streamsy/core/internal";
 import { Streams, StreamsWriter } from "@streamsy/core/protocol";
 import {
   CheckpointStore,

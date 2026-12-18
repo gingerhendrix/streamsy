@@ -1,6 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Bun tests own the runtime lifetime and inject competing writes at the service boundary. */
 import { expect, test } from "vitest";
-import { DurableState, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState } from "@streamsy/core";
 import { Projection } from "@streamsy/projection";
 import { Array, Context, Deferred, Effect, Fiber } from "effect";
 import { diffNewest } from "../../src/server/poller/reconcile.ts";
@@ -119,7 +119,7 @@ for (const exhaust of [false, true]) {
                 yield* service.singleton
                   .append(
                     DurableState.changes(storiesAddress, [DurableState.upsert("hn-story", b)], {
-                      txid: ZERO_OFFSET,
+                      txid: "rival",
                     }),
                   )
                   .pipe(Effect.orDie);
@@ -129,6 +129,8 @@ for (const exhaust of [false, true]) {
             }),
         },
       });
+
+      const empty = await h.runtime.runPromise(service.singleton.head());
 
       try {
         const poller = await Effect.runPromise(
@@ -156,7 +158,7 @@ for (const exhaust of [false, true]) {
         const stats = await h.runtime.runPromise(poller.stats);
         expect(idsFetched).toBe(1);
         expect(storiesFetched).toBe(1);
-        expect(expectedOffsets[0]).toBe(ZERO_OFFSET);
+        expect(expectedOffsets[0]).toBe(empty.offset);
         expect(new Set(expectedOffsets).size).toBe(appends);
         expect(stats.totalConflictsRetried).toBe(exhaust ? 3 : 1);
         expect(appends).toBe(exhaust ? 4 : 2);

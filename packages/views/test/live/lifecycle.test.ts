@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test owns the input and can instrument its wire service. */
 import { expect, it } from "@effect/vitest";
-import { DurableState, MemoryStorage, StorageFault, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, MemoryStorage, StorageFault, Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { CheckpointStore, ProjectionRetry } from "@streamsy/projection";
 import {
   Cause,

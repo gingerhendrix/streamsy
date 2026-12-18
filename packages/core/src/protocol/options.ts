@@ -1,4 +1,6 @@
-import type { Offset } from "../schema/index.ts";
+import type { Stream } from "effect";
+import type { InputOffset, Offset, StoredMessage } from "../schema/index.ts";
+import type { HeadMessage } from "../storage/mutation.ts";
 
 export type { CreateOptions } from "../policy/options.ts";
 
@@ -22,13 +24,33 @@ export interface AppendOptions {
   readonly close?: boolean;
   /**
    * Optimistic-concurrency precondition: append only if the stream's tail
-   * offset still equals this offset. On mismatch the append fails with a
-   * `conflict`/`expected-offset` result carrying the actual tail, and no
-   * state (messages, close flag, producer state) is changed. `ZERO_OFFSET`
-   * means "append only if the stream is still empty". Streamsy extension to
-   * the Durable Streams protocol.
+   * offset still equals this offset. `"-1"` means "append only if nothing was
+   * ever appended". On mismatch the append fails with `OffsetMismatch`
+   * carrying the actual tail, and no state (messages, close flag, producer
+   * state) is changed. Streamsy extension to the Durable Streams protocol.
    */
-  readonly expectedOffset?: Offset;
+  readonly expectedOffset?: InputOffset;
+}
+
+export interface TrimOptions {
+  /**
+   * Remove the messages at or below this offset. It must be the offset of a message: a tail, a
+   * read cursor or an item offset that Streamsy returned. A reader below it then gets
+   * `OffsetGone`, after a trim and after a compact alike.
+   */
+  readonly through: Offset;
+}
+
+/** Options of `Writer.replace`, which the custom compact of a typed handle uses. */
+export interface ReplaceOptions<E, E2, R> extends TrimOptions {
+  /**
+   * Gets the stored messages at or below `through`, oldest first, and returns the messages to
+   * store in their place. A `Copy` names one of the messages that it got. A `Write` holds the
+   * bytes of one stored message. It can run more than once, so it must have no side effects.
+   */
+  readonly replace: (
+    messages: Stream.Stream<StoredMessage, E>,
+  ) => Stream.Stream<HeadMessage, E2, R>;
 }
 
 /** Append options for a typed address. The address supplies the body and its content type. */

@@ -88,20 +88,20 @@ An append fails with `StreamClosed` when the stream is closed. `offset` is the t
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { Offset, StreamId } from "@streamsy/core";
+import type { InputOffset, Offset, StreamId } from "@streamsy/core";
 import { same, type Fields } from "./reference-check.ts";
 // ---cut-end---
 interface OffsetMismatch {
   readonly _tag: "OffsetMismatch";
   readonly id: StreamId;
-  readonly expected: Offset;
+  readonly expected: InputOffset;
   readonly actual: Offset;
 }
 // ---cut-after---
 same<OffsetMismatch, Fields<Core.OffsetMismatch>>(true);
 ```
 
-An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the offset that the append sent, and `actual` is the current tail. The append writes nothing. Pass `actual` back as `expectedOffset` to try again from the current tail. See [Conditional writes](/docs/streams/write#conditional-writes).
+An append fails with `OffsetMismatch` when the tail of the stream is not its `expectedOffset`. `expected` is the `expectedOffset` that the append sent, which can be `"-1"`, and `actual` is the current tail. The append writes nothing. Pass `actual` back as `expectedOffset` to try again from the current tail. See [Conditional writes](/docs/streams/write#conditional-writes).
 
 ### `AppendConflict`
 
@@ -138,7 +138,7 @@ interface StreamBusy {
 same<StreamBusy, Fields<Core.StreamBusy>>(true);
 ```
 
-An append fails with `StreamBusy` when other writers keep committing to the stream first. The append plans its write again after each lost commit, and it gives up after 64 attempts. The request is safe to send again. Over HTTP, the server answers `StreamBusy` with a `503`.
+An append fails with `StreamBusy` when other writers keep committing to the stream first. The append plans its write again after each lost commit, and it gives up after 64 attempts. A `trim` or a `compact` fails with `StreamBusy` when other trims or compacts of the same stream commit first 5 times. The request is safe to send again. Over HTTP, the server answers `StreamBusy` with a `503`.
 
 ### `StaleEpoch`
 
@@ -253,7 +253,7 @@ interface CreateConflict {
 same<CreateConflict, Fields<Core.CreateConflict>>(true);
 ```
 
-A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the id. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out.
+A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the id. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out. A fork of a [trimmed](/docs/streams/trim#forks) or [compacted](/docs/streams/compact#forks) stream also has no `reason`.
 
 ### `ForkSourceNotFound`
 
@@ -310,9 +310,9 @@ interface NotSupported {
 same<NotSupported, Fields<Core.NotSupported>>(true);
 ```
 
-An operation fails with `NotSupported` when the host or the remote client does not support `feature`, for example `fork`, `producer`, or `expected-offset`. An append on the memory host or a storage host never fails with `NotSupported`.
+An operation fails with `NotSupported` when the host or the remote client does not support `feature`, for example `fork`, `producer`, `expected-offset`, `trim`, or `compact`. An append on the memory host or a storage host never fails with `NotSupported`.
 
-`hint`, when present, says how to turn the feature on, and the error's `message` ends with it. The `RemoteStreams` writer sets it when a `capabilities` flag is `false` and refuses an append.
+`hint`, when present, says how to turn the feature on, and the error's `message` ends with it. The `RemoteStreams` writer sets it when a `capabilities` flag is `false` and refuses an append, and always for `trim` and `compact`.
 
 ### `InvalidReadRequest`
 
@@ -331,6 +331,44 @@ same<InvalidReadRequest, Fields<Core.InvalidReadRequest>>(true);
 ```
 
 A read fails with `InvalidReadRequest` when the request is not valid, for example when the offset has the wrong format. `message` says why.
+
+### `OffsetGone`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { Offset, StreamId } from "@streamsy/core";
+import { same, type Fields } from "./reference-check.ts";
+// ---cut-end---
+interface OffsetGone {
+  readonly _tag: "OffsetGone";
+  readonly id: StreamId;
+  readonly offset: Offset;
+  readonly earliest: Offset;
+}
+// ---cut-after---
+same<OffsetGone, Fields<Core.OffsetGone>>(true);
+```
+
+A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read, because a [trim](/docs/streams/trim) or a [compact](/docs/streams/compact#what-readers-see) removed some. A compact of a State stream causes it too, so every client must know `OffsetGone` before the first trim or compact. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
+
+### `InvalidTrimRequest`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type { StreamId } from "@streamsy/core";
+import { same, type Fields } from "./reference-check.ts";
+// ---cut-end---
+interface InvalidTrimRequest {
+  readonly _tag: "InvalidTrimRequest";
+  readonly id: StreamId;
+}
+// ---cut-after---
+same<InvalidTrimRequest, Fields<Core.InvalidTrimRequest>>(true);
+```
+
+A `trim` or a `compact` fails with `InvalidTrimRequest` when `through` is not the offset of a message in the stream, or when the stream has a fork or is one. The `compact` of a State stream also fails with it when a snapshot is open at `through`, or when a message at or before `through` is not a State message. The `compact` of a JSON or bytes stream fails with it when a message does not decode. `message` says why. See [Trim](/docs/streams/trim#errors) and [Compact](/docs/streams/compact#errors).
 
 ### `CreateConflictReason`
 
@@ -378,10 +416,10 @@ same<HeadError, Core.HeadError>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { InvalidReadRequest, StreamGone, StreamNotFound } from "@streamsy/core";
+import type { InvalidReadRequest, OffsetGone, StreamGone, StreamNotFound } from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadError = StreamNotFound | StreamGone | InvalidReadRequest;
+type ReadError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone;
 // ---cut-after---
 same<ReadError, Core.ReadError>(true);
 ```
@@ -393,10 +431,16 @@ same<ReadError, Core.ReadError>(true);
 ```ts
 // ---cut-start---
 import type * as Core from "@streamsy/core";
-import type { InvalidReadRequest, NotSupported, StreamGone, StreamNotFound } from "@streamsy/core";
+import type {
+  InvalidReadRequest,
+  NotSupported,
+  OffsetGone,
+  StreamGone,
+  StreamNotFound,
+} from "@streamsy/core";
 import { same } from "./reference-check.ts";
 // ---cut-end---
-type ReadNextError = StreamNotFound | StreamGone | InvalidReadRequest | NotSupported;
+type ReadNextError = StreamNotFound | StreamGone | InvalidReadRequest | OffsetGone | NotSupported;
 // ---cut-after---
 same<ReadNextError, Core.ReadNextError>(true);
 ```
@@ -424,6 +468,27 @@ same<CreateError, Core.CreateError>(true);
 ```
 
 `create` and `fork` fail with `CreateError`.
+
+### `TrimError`
+
+```ts
+// ---cut-start---
+import type * as Core from "@streamsy/core";
+import type {
+  InvalidTrimRequest,
+  NotSupported,
+  StreamBusy,
+  StreamGone,
+  StreamNotFound,
+} from "@streamsy/core";
+import { same } from "./reference-check.ts";
+// ---cut-end---
+type TrimError = StreamNotFound | StreamGone | InvalidTrimRequest | StreamBusy | NotSupported;
+// ---cut-after---
+same<TrimError, Core.TrimError>(true);
+```
+
+`trim` and `compact` fail with `TrimError`. HTTP has no route for them, so `InvalidTrimRequest` is not part of [`ProtocolError`](#protocolerror).
 
 ### `AppendBaseError`
 

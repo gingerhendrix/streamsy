@@ -1,4 +1,3 @@
-import { ZERO_OFFSET } from "@streamsy/core";
 import { SecureRandom } from "effect/crypto";
 import { Clipboard } from "@effect/platform-browser";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
@@ -115,7 +114,7 @@ export const SendWrite = Command.define("SendWrite", {
       if (response.status < 300) {
         // The server accepted the write. Without a readable offset, stop waiting for it.
         const { awaitOffset } = yield* HttpClientResponse.schemaBodyJson(Written)(response).pipe(
-          Effect.orElseSucceed(() => ({ awaitOffset: ZERO_OFFSET })),
+          Effect.orElseSucceed(() => ({ awaitOffset: "-1" })),
         );
 
         return Message.SucceededSendWrite({ txid: pending.txid, awaitOffset });

@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each page builds its own services at the test entry point. */
 import { it } from "@effect/vitest";
-import { DurableState, Streamsy, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { RemoteStreams } from "@streamsy/http";
 import { ProjectionFault } from "@streamsy/projection";
 import {

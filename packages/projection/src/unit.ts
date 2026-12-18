@@ -1,4 +1,4 @@
-import { InputOffset } from "@streamsy/core";
+import { InputOffset, Offset } from "@streamsy/core";
 import { Array, Option, Order, Record, Schema } from "effect";
 
 /** Length-safe encoding of inert string components; no persistence decoding here. */
@@ -20,6 +20,13 @@ export const PinnedRange = Schema.Struct({
   from: InputOffset,
   nextOffset: InputOffset,
   count: Counter,
+  /**
+   * The trim point of the stream at the read, for a range that starts at `"-1"`, when the stream
+   * had one. A read from `"-1"` never fails, so only a changed trim point shows that a trim or
+   * compact replaced the start of the range. A range from another offset needs none: its retry
+   * fails with `OffsetGone` (`REF-sg4su2`). Optional and not part of the unit key.
+   */
+  horizon: Schema.optionalKey(Offset),
   upToDate: Schema.optionalKey(Schema.Boolean),
   ...terminal,
 });

@@ -1,7 +1,8 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each test allocates an isolated memory owner. */
 import { expect, it } from "@effect/vitest";
 import { Array, Effect, Option, Schema } from "effect";
-import { DurableState, Streamsy, Frontier, ZERO_OFFSET } from "@streamsy/core";
+import { DurableState, Streamsy, Frontier } from "@streamsy/core";
+import { ZERO_OFFSET } from "@streamsy/core/internal";
 import { Projection } from "@streamsy/projection";
 import { View } from "../../src/index.ts";
 import { memoryDump, memoryHost } from "../support/memory.ts";
