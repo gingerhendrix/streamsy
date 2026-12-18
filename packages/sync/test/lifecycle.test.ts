@@ -703,7 +703,7 @@ test("a typed follower failure reaches results and mutate as SyncStreamFault", (
     }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
 
-test("OffsetGone ends a follower with SyncStreamFault after one read, without a retry", () =>
+test("OffsetGone starts a follower again once, and the same trim point ends it with SyncStreamFault", () =>
   Effect.gen(function* () {
     const kill = yield* Deferred.make<void>();
     const id = Items.address(params).id;
@@ -737,9 +737,9 @@ test("OffsetGone ends a follower with SyncStreamFault after one read, without a 
       expect(failure).toMatchObject({ stream: id, reason: { _tag: "OffsetGone", earliest } });
       expect(Schema.is(SyncStreamFault)(failure) && failure.isRetryable).toBe(false);
 
-      // Longer than any retry delay.
+      // Longer than any retry delay. The first answer started the follower again from "-1".
       yield* TestClock.adjust("10 minutes");
-      expect(failed).toBe(1);
+      expect(failed).toBe(2);
       expect((yield* engine.status).lastFailure?.error).toBe(failure);
     }).pipe(Effect.provide(Sync.layer({ streams }).pipe(Layer.provideMerge(wire))));
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));

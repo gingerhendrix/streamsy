@@ -149,6 +149,37 @@ export interface TransitionStat {
   readonly publishMs: number;
 }
 
+/**
+ * Join the batches up to the first one that is up to date into one batch, and pass the rest on.
+ * A replica that reads its stream again applies the catch-up in one transition, so no reader
+ * sees the rows of a part of the head, such as a `reset` without the snapshot after it.
+ */
+const caughtUpAtOnce = <A, E, R>(
+  batches: Stream.Stream<Streams.Batch<A>, E, R>,
+): Stream.Stream<Streams.Batch<A>, E, R> =>
+  Stream.suspend(() => {
+    let held: Streams.Batch<A> | undefined;
+    let joined = false;
+
+    return Stream.flatMap(batches, (batch) => {
+      if (joined) return Stream.make(batch);
+
+      const next =
+        held === undefined ? batch : { ...batch, items: [...held.items, ...batch.items] };
+
+      if (!next.upToDate && !next.closed) {
+        held = next;
+
+        return Stream.empty;
+      }
+
+      joined = true;
+      held = undefined;
+
+      return Stream.make(next);
+    });
+  });
+
 export interface Instrumentation {
   readonly onCommit?: (commit: CommitDiagnostics) => void;
   readonly onTransition?: (stat: TransitionStat) => void;
@@ -443,9 +474,25 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
         Effect.retry({ schedule: followRetry, while: isRetryableFault }),
       );
 
-      yield* (diagnostics?.follow?.(replica.source) ?? replica.source.follow).pipe(
-        Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
-      );
+      const batches = diagnostics?.follow?.(replica.source) ?? replica.source.follow;
+
+      // A trim or compact below the replica's offset fails the read with `OffsetGone`. The
+      // follower then starts again from "-1" on the same replica (`REF-2gjr5p`). The head of a
+      // State stream begins with `reset`, which replaces the rows. Each trim or compact moves
+      // the trim point forward, so the same trim point twice ends the follower.
+      const run = (earliest: string | undefined): Effect.Effect<void, Streams.FollowFailure> =>
+        (earliest === undefined ? batches : caughtUpAtOnce(batches)).pipe(
+          Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),
+          Effect.catchTag("OffsetGone", (gone) =>
+            gone.earliest === earliest
+              ? Effect.fail(gone)
+              : Effect.logInfo(`Sync follower for ${replica.id} reads again from the start`).pipe(
+                  Effect.andThen(Effect.suspend(() => run(gone.earliest))),
+                ),
+          ),
+        );
+
+      yield* run(undefined);
 
       // `Streams.follow` ends after the closed batch, which closed the replica already. Any
       // other end without an error comes from an `Instrumentation.follow` wrapper.
