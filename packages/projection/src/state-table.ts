@@ -214,7 +214,12 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
         what: `The applied offset of ${address.id}`,
       });
 
-      const page = yield* wire.read(address.id, { offset: start, touch: false }).pipe(
+      const read = yield* wire.read(address.id, { offset: start, touch: false }).pipe(
+        Effect.asSome,
+        // A read from "-1" never fails with `OffsetGone`. If one does, give up.
+        Effect.catchTag("OffsetGone", () =>
+          state.applied_offset === START ? Effect.fail(unavailable()) : Effect.succeedNone,
+        ),
         Effect.catchTags({
           InvalidReadRequest: (cause) =>
             new ProjectionFault({
@@ -223,11 +228,21 @@ const synchronize = <R>(address: Raw<R>): Effect.Effect<void, ProjectionFault, S
             }),
           StreamNotFound: notFound,
           StreamGone: unavailable,
-          OffsetGone: unavailable,
           StorageFault: readFault,
           TransportFault: readFault,
         }),
       );
+
+      // A trim or compact removed messages that the rows have not applied. Start again from
+      // "-1", which reads the head and then the newer messages (`REF-2gjr5p`). This runs in the
+      // owner's transaction, so no reader sees the rows between the clear and the tail.
+      if (Option.isNone(read)) {
+        yield* store.clearRows(address.id);
+        state = empty;
+        continue;
+      }
+
+      const page = read.value;
 
       // A read that does not advance would loop for ever.
       if (
@@ -362,6 +377,11 @@ export interface Bound<C extends DurableState.Collections, R> {
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
   ) => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
+  /**
+   * After a trim or compact below the table's offset, the runner reads the State stream from
+   * "-1" and the table starts again from there (`REF-2gjr5p`).
+   */
+  readonly onOffsetGone: { readonly state: "restart" };
   /** The row of `key`. `value` is undefined when the row is absent. */
   readonly get: <K extends keyof C & string>(
     collection: K,
@@ -617,6 +637,7 @@ export function define<
         inputs: { state: raw },
         writePath: tablePath,
         process: (batch) => applySlice(raw, batch.state),
+        onOffsetGone: { state: "restart" },
         ...reads(address.id, state.collections),
         sync: () => synchronize(raw),
         snapshot: readSnapshot(raw, state.collections),

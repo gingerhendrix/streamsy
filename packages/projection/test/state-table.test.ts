@@ -477,7 +477,7 @@ layer(host())((it) => {
       }),
   );
 
-  it.effect("OffsetGone fails sync and a run with HistoryUnavailable and keeps the rows", () =>
+  it.effect("OffsetGone from the start fails sync and a run with HistoryUnavailable", () =>
     Effect.gen(function* () {
       const params = { id: "offset-gone" };
       const stream = yield* Workspace;
@@ -513,6 +513,47 @@ layer(host())((it) => {
 
       expect(yield* database(table.inputs.state.id)).toEqual(before);
       expect(yield* store.load(table)).toEqual(checkpoint);
+    }),
+  );
+
+  it.effect("sync and a run behind a compact start again from the start (REF-2gjr5p)", () =>
+    Effect.gen(function* () {
+      const stream = yield* Workspace;
+
+      for (const how of ["sync", "run"] as const) {
+        const params = { id: `behind-${how}` };
+        const table = WorkspaceTable.at(params);
+        yield* stream.at(params).create();
+        yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("a", 1)]));
+        yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("b", 1)]));
+        yield* Projection.run(table);
+
+        yield* stream
+          .at(params)
+          .append(
+            DurableState.changes(Workspace, [upsert("a", 2), DurableState.remove("issue", "b")]),
+          );
+
+        const { offset: through } = yield* stream
+          .at(params)
+          .append(DurableState.changes(Workspace, [upsert("c", 3)]));
+
+        expect(yield* stream.at(params).compact({ through })).toEqual({ removed: 5 });
+        yield* stream.at(params).append(DurableState.changes(Workspace, [upsert("d", 4)]));
+
+        if (how === "sync") yield* transaction(table.sync());
+        else expect((yield* Projection.run(table)).status).toBe("caught-up");
+
+        const { rows } = yield* table.list("issue");
+        expect(Array.map(rows, ({ key, value }) => `${key}=${value.count}`)).toEqual([
+          "a=2",
+          "c=3",
+          "d=4",
+        ]);
+        expect((yield* table.get("issue", "a")).offset).toBe(
+          (yield* stream.at(params).head()).offset,
+        );
+      }
     }),
   );
 
