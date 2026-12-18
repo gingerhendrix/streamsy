@@ -119,7 +119,7 @@ A mutation is a non-empty ordered list of `Create`, `Append`, `Delete`, and `Rep
 | `producer`            | Append         |
 | `expectedExpiresAtMs` | Expiry delete  |
 | `expectedCreatedAt`   | Replace prefix |
-| `expectedOldest`      | Replace prefix |
+| `expectedHorizon`     | Replace prefix |
 
 Check every precondition before the mutation, in the same transaction. On the first failure, write nothing and answer `MutationRejected { index, reason, record }`.
 
@@ -135,7 +135,7 @@ Check every precondition before the mutation, in the same transaction. On the fi
 | `expiry-mismatch`  | An expiry delete found a renewed deadline                                                               |
 | `unknown-offset`   | A replace found no message at `through`                                                                 |
 | `forked`           | A replace named a fork or a fork source, or a create named a fork source that starts with a stored head |
-| `changed`          | A replace found another `createdAt` or another oldest message, or a message to copy is missing          |
+| `changed`          | A replace found another `createdAt` or another `horizon`, or a message to copy is missing               |
 
 The protocol maps each reason to a typed error. An I/O failure is `StorageFault`, with `isRetryable`.
 
@@ -144,15 +144,15 @@ The protocol maps each reason to a typed error. An I/O failure is `StorageFault`
 `ReplacePrefix` carries a [`compact`](/docs/streams/compact) or a [`trim`](/docs/streams/trim). It removes every message at or below `through` and stores the messages of `head` in their place. Do all of these steps in one transaction that also locks out a fork of the stream:
 
 1. Check that `createdAt` equals `expectedCreatedAt`, or answer `changed`. Then check that the stream is not a fork and has no forks, or answer `forked`.
-2. Read the oldest message of the stream itself. When no message is at or below `through`, or the head of an earlier replace already covers `through`, answer `PrefixReplaced` with `removed: 0` and write nothing.
-3. Check that the oldest message is at `expectedOldest` and that the `horizon` of the record equals `expectedHorizon`, where absent equals absent, or answer `changed`. The caller read that offset before it planned the head, and every replace that removes a message moves it. So this check finds each replace that the plan did not see, also where a new message took the offset of a planned one. The `horizon` shows the one case that the oldest offset does not: a head of one message that replaced the oldest message at its own offset.
-4. Check that a message is at `through`, or answer `unknown-offset`. Check that each `Copy` finds its message, or answer `changed`. A `Copy` can name any message at or below `through`, including the messages of an earlier head.
+2. When the `horizon` of the record already covers `through`, answer `PrefixReplaced` with `removed: 0` and write nothing. `isReplacedThrough` makes this check.
+3. Check that the `horizon` of the record equals `expectedHorizon`, where absent equals absent, or answer `changed`. The caller read it before it planned the head, and every replace that removes a message moves it forward. So this check finds each replace that the plan did not see.
+4. Check that a message is at `through`. When there is none, and the record has no `horizon` and no message is at or below `through`, as at the zero offset, answer `PrefixReplaced` with `removed: 0` and write nothing. Otherwise answer `unknown-offset`. Check that each `Copy` finds its message, or answer `changed`. A `Copy` can name any message at or below `through`, including the messages of an earlier head.
 5. Store message `k` of `n` at the offset with the sequence before `through` and sub-offset `k`, and the last message at `through`. Each message gets the append time of the message that was at `through`.
-6. Remove the old messages. Set the `horizon` of the stream record to `horizon` of the operation, and clear it when the operation has none. Leave the rest of the record as it is, and publish no wake and no commit.
+6. Remove the old messages. Set the `horizon` of the stream record to the trim point of `through`, which `trimPoint` gives: the offset with the sequence before `through` and sub-offset 1. It is the same for a head of any size, also of none. Leave the rest of the record as it is, and publish no wake and no commit.
 
-`headOffset` from `@streamsy/core/internal` gives the offsets of the head, and `startsWithHead` and `isPrefixReplaced` make the checks of an earlier one.
+`headOffset`, `trimPoint` and `isReplacedThrough` from `@streamsy/core/internal` give the offsets of the head, the new `horizon` and the check of step 2.
 
-A stream whose oldest message has a sub-offset above 0 starts with a stored head. A trim can leave no head, and then only the `horizon` shows it. A fork `Create` of a source with either answers `forked`.
+Every trim and compact sets the `horizon`, so a stream that has one was trimmed or compacted. A fork `Create` of such a source answers `forked`.
 
 Store `horizon` with the record and return it from `record`. It is the lowest cursor that a read can continue from. The protocol layer compares each read with it and fails with `OffsetGone`, so an adapter that loses it lets a reader skip messages silently. The protocol layer reads the record before and after each page, so `messages` needs no check of its own. The checks of the shipped SQL stores run before any write, so a refused replace changes nothing in a transaction that the caller owns.
 

@@ -154,10 +154,12 @@ Each message that `replace` gets is a `Stored` value, with an `item` and an `off
 | Reader                                  | What it gets                                                    |
 | --------------------------------------- | --------------------------------------------------------------- |
 | At `through` or later                   | Only the messages after its offset, as if there had been no cut |
-| Before `through`                        | `OffsetGone`, with the lowest offset that can still be read     |
+| Below the trim point                    | `OffsetGone`, with the lowest offset that can still be read     |
 | From the start, with `"-1"`             | The messages that are left, with those of `replace` first       |
 | From the tail, with `"now"`             | Only new messages                                               |
 | Part way through a new `replace` result | The rest of that result                                         |
+
+The trim point is the first message of the `replace` result, or the offset just after the message before `through` when the result is empty. So a reader before `through` is below it. A [compact of a State stream](/docs/streams/compact#what-readers-see) sets the trim point in the same way.
 
 `OffsetGone` says that the stream exists, but no longer has all the messages after the offset of the read. Read from `"-1"` to start again. Choose what your reader does with the messages that it lost:
 
@@ -185,7 +187,7 @@ A projection stops on `OffsetGone` unless you set [`onOffsetGone`](/docs/project
 
 ## Before the first trim in production
 
-- **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first trim. An older client reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
+- **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first trim or compact, of any stream. An older client reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
 - **Expose `stream-earliest-offset` to browsers.** If a browser on another origin reads the stream, add this header to the `exposedHeaders` of your [CORS policy](/docs/servers/http#browsers-and-cors). Without it the browser hides the header, and even an updated client reports `StreamGone`.
 - **Update every process that opens the database first.** The trim point needs a new [storage schema version](/docs/reference/storage/sql-storage#sqlstoragelayer). An older Streamsy version refuses to open the upgraded database.
 - **Let projections pass `through`.** A pinned unit whose messages are gone cannot run again, and fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults).

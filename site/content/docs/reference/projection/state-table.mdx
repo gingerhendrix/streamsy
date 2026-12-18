@@ -194,13 +194,14 @@ interface Bound<C extends DurableState.Collections, R> {
   readonly process: (
     batch: Slices<{ readonly state: Streamsy.Address<string, R> }>,
   ) => Effect.Effect<void, ProjectionFault, StorageOwner | R>;
+  readonly onOffsetGone: { readonly state: "restart" };
 }
 // ---cut-after---
 type C0 = typeof Workspace.collections;
 same<Bound<C0, Workspace>, StateTable.Bound<C0, Workspace>>(true);
 ```
 
-`Bound` is the bound table. It is also a bound projection, so `Projection.run` and `Projection.follow` take it. It runs in the storage owner's transaction (`transaction: true`). Its one input, `state`, reads stored JSON and validates the State envelope as it indexes rows. Table queries expose the declared collections and decode their row values on demand.
+`Bound` is the bound table. It is also a bound projection, so `Projection.run` and `Projection.follow` take it. It runs in the storage owner's transaction (`transaction: true`). Its one input, `state`, reads stored JSON and validates the State envelope as it indexes rows. `onOffsetGone` is `"restart"`, so after a [trim or compact](/docs/streams/compact#what-readers-see) below the table's offset the runner and `sync()` start again from `"-1"`. Table queries expose the declared collections and decode their row values on demand.
 
 | Member                       | Meaning                                                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

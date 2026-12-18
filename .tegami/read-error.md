@@ -16,11 +16,12 @@ const items = orders
   .pipe(Stream.catchTag("OffsetGone", () => orders.read({ offset: "-1" })));
 ```
 
-A reader gets it after a [trim](https://streamsy.dev/docs/streams/trim), or a `compact` with a `replace` function, that removed messages it did not read. The `compact` of a State stream never causes it.
+A reader gets it after a [trim](https://streamsy.dev/docs/streams/trim) or a [compact](https://streamsy.dev/docs/streams/compact) that removed messages it did not read. The `compact` of a State stream causes it too.
 
 - **HTTP:** the answer is `410` with the header `Stream-Earliest-Offset` and `cache-control: no-store`. A `410` without the header still means that the stream was deleted. `RemoteStreams` reports the two as `OffsetGone` and `StreamGone`. An older client reports both as `StreamGone`.
 - **Projections:** an input that fails with `OffsetGone` stops its binding with `ProjectionFault` and reason `HistoryUnavailable`, unless `onOffsetGone` restarts it. The checkpoint stays.
-- **Sync:** a follower that gets `OffsetGone` ends with `SyncStreamFault`.
+- **Sync:** a follower that gets `OffsetGone` starts again from `"-1"` on the same replica. The same trim point twice in a row ends it with `SyncStreamFault`.
+- **`StateTable`:** `sync()` and the table runner start again from `"-1"` in one transaction.
 
 **Breaking change:** `ReadError`, `ReadNextError`, `ReadFailure`, `FollowFailure` and `Sync.StreamFaultReason` include `OffsetGone`. Add a case to each exhaustive match over them.
 

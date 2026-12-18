@@ -350,7 +350,7 @@ interface OffsetGone {
 same<OffsetGone, Fields<Core.OffsetGone>>(true);
 ```
 
-A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read, because a [trim](/docs/streams/trim) or a `compact` with a `replace` function removed some. The `compact` of a State stream never causes it. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
+A read fails with `OffsetGone` when the stream exists but no longer has all the messages after the offset of the read, because a [trim](/docs/streams/trim) or a [compact](/docs/streams/compact#what-readers-see) removed some. A compact of a State stream causes it too, so every client must know `OffsetGone` before the first trim or compact. `offset` is the offset that the caller sent, and `earliest` is the lowest offset that a read can still continue from. To start again, read from `"-1"`, which returns the messages that are left. A read from `"-1"` or `"now"` never fails with `OffsetGone`. A retry at the same offset fails again.
 
 ### `InvalidTrimRequest`
 

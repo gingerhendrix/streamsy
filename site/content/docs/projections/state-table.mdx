@@ -179,11 +179,11 @@ const current = Effect.gen(function* () {
 });
 ```
 
-`sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
+`sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. When a [trim or compact](/docs/streams/compact#what-readers-see) removed messages that the table has not applied, the read fails with `OffsetGone`, and `sync` clears the rows and starts again from `"-1"` in the same transaction. The table runner does the same. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
 `sync` fails only with `ProjectionFault`, with one of these reasons:
 
-- `InputNotFound` when the stream does not exist, and `HistoryUnavailable` when the stream is deleted, a read fails with `OffsetGone`, or a read does not advance.
+- `InputNotFound` when the stream does not exist, and `HistoryUnavailable` when the stream is deleted, a read from `"-1"` fails with `OffsetGone`, or a read does not advance.
 - `InvalidSource` when the stream rejects a read request, and `InvalidRecord` when a stored message is not a State message, holds a row that the table cannot store, or the table head has an invalid offset.
 - `UnsupportedComposition` when `sync` runs outside the storage owner's transaction.
 - `StorageFault` or `TransportFault` (retryable when its own `isRetryable` is `true`) for storage, transport, or SQL failures.
