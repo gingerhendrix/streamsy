@@ -1,6 +1,6 @@
 import { layer } from "@effect/vitest";
 import { expect } from "vitest";
-import { Array, Context, Effect, Layer, Schema, Stream } from "effect";
+import { Array, Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   DurableState,
@@ -159,7 +159,14 @@ for (const constrained of [false, true])
           const before = yield* storage.record(address("lifecycle").id);
           yield* TestClock.adjust("5 seconds");
           expect(yield* stream.compact({ through: offsetAt(2) })).toEqual({ removed: 2 });
-          expect(yield* storage.record(address("lifecycle").id)).toEqual(before);
+          // Only the trim point changes.
+
+          const { horizon, ...after } = Option.getOrThrow(
+            yield* storage.record(address("lifecycle").id),
+          );
+
+          expect(horizon).toBe(offsetAt(1, 1));
+          expect(Option.some(after)).toEqual(before);
           yield* TestClock.adjust("6 seconds");
           expect(yield* refusal(stream.compact({ through: offsetAt(2) }))).toBe("StreamNotFound");
         }),
@@ -259,6 +266,50 @@ layer(MemoryStorage.layer(group, { readLimit: 2 }))((it) => {
 
       expect(Array.flatMap(seen, ({ items }) => items)).toHaveLength(1);
     }),
+  );
+
+  it.effect(
+    "a reader below the compact gets OffsetGone, and a read from the start the snapshot",
+    () =>
+      Effect.gen(function* () {
+        const stream = yield* start("behind", [row("a"), row("b"), row("a", 2), row("c")]);
+        expect(yield* stream.compact({ through: offsetAt(3) })).toEqual({ removed: 3 });
+        const { wire } = stream;
+        const { id } = address("behind");
+
+        // The trim point is the first message of the snapshot (`REF-sg4su2`, `REF-v94fdp`).
+        for (const offset of [ZERO_OFFSET, offsetAt(1), offsetAt(1, 7), offsetAt(2)])
+          expect(yield* Effect.flip(wire.read(id, { offset }))).toMatchObject({
+            _tag: "OffsetGone",
+            offset,
+            earliest: offsetAt(2, 1),
+          });
+        expect(yield* Effect.flip(wire.readNext(id, { offset: offsetAt(1) }))).toMatchObject({
+          _tag: "OffsetGone",
+        });
+        expect(
+          yield* Effect.flip(stream.follow({ offset: offsetAt(1) }).pipe(Stream.runCollect)),
+        ).toMatchObject({ _tag: "OffsetGone" });
+
+        // From the start: `reset`, `snapshot-start`, b, a=2, `snapshot-end`, then c.
+        const all = yield* stream.follow().pipe(
+          Stream.takeUntil(({ upToDate }) => upToDate),
+          Stream.runCollect,
+        );
+
+        expect(
+          Array.flatMap(all, ({ items }) =>
+            Array.map(items, (item) =>
+              "type" in item
+                ? `${item.key}=${"value" in item ? item.value.n : "-"}`
+                : item.headers.control,
+            ),
+          ),
+        ).toEqual(["reset", "snapshot-start", "b=1", "a=2", "snapshot-end", "c=1"]);
+
+        // A reader part way through the snapshot reads on.
+        expect((yield* wire.read(id, { offset: offsetAt(2, 2) })).messages).toHaveLength(2);
+      }),
   );
 });
 

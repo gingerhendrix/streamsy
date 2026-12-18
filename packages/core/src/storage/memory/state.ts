@@ -32,7 +32,7 @@ export const copyRecord = (record: StreamRecord): StreamRecord => ({
   ...horizonOf(record),
 });
 
-/** The record with another trim point, or with none. */
+/** The record with another trim point. */
 export const withHorizon = (
   { horizon: _horizon, ...record }: StreamRecord,
   next: Pick<StreamRecord, "horizon">,

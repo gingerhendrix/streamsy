@@ -6,9 +6,9 @@ import {
   fitKey,
   buildStorageOwner,
   OwnerBackend,
-  hasReplacedPrefix,
   headOffset,
-  isPrefixReplaced,
+  isReplacedThrough,
+  trimPoint,
   type OwnerRecordsApi,
   ZERO_OFFSET,
 } from "@streamsy/core/internal";
@@ -177,7 +177,7 @@ interface MutableLifecycle {
   expiresAtMs?: number;
 }
 
-/** The record with another trim point, or with none. */
+/** The record with another trim point, or with none, as a row stores it. */
 const withHorizon = (
   { horizon: _horizon, ...record }: StreamRecord,
   horizon: StreamsyOffset | undefined,
@@ -541,22 +541,6 @@ interface PrefixFacts {
   readonly timestamp: number;
 }
 
-/** The oldest message of the stream itself, without what a fork inherits. */
-const oldestOffset = (sql: SqlClient.SqlClient, operation: string, id: StreamId) =>
-  attempt(
-    operation,
-    sql<{ readonly msg_offset: string }>`SELECT msg_offset FROM streamsy_messages
- WHERE stream_id = ${id} ORDER BY msg_offset LIMIT 1${lockingRead(sql, "share")}`,
-  ).pipe(
-    Effect.flatMap((rows) =>
-      rows[0] === undefined
-        ? Effect.undefined
-        : Schema.decodeEffect(StreamsyOffset)(rows[0].msg_offset).pipe(
-            Effect.mapError(corruptRow(operation, "streamsy_messages")),
-          ),
-    ),
-  );
-
 /**
  * Check a `ReplacePrefix` before any write. Every copy must find its message here, because a
  * rejection after the first write would leave it behind in a transaction that the caller owns.
@@ -576,12 +560,9 @@ const preflightReplace = (
     if (record.lifecycle.forkedFrom !== undefined || (yield* hasDependents(sql, id)))
       return yield* Effect.fail("forked" as const);
 
-    const oldest = yield* oldestOffset(sql, "mutate.preflight-prefix", id);
+    if (isReplacedThrough(record.horizon, through)) return Option.none();
 
-    if (isPrefixReplaced({ oldest, horizon: record.horizon }, through)) return Option.none();
-
-    if (oldest !== operation.expectedOldest || record.horizon !== operation.expectedHorizon)
-      return yield* Effect.fail("changed" as const);
+    if (record.horizon !== operation.expectedHorizon) return yield* Effect.fail("changed" as const);
 
     const [last] = yield* attempt(
       "mutate.preflight-prefix",
@@ -589,7 +570,22 @@ const preflightReplace = (
  WHERE stream_id = ${id} AND msg_offset = ${through}${lockingRead(sql, "update")}`,
     );
 
-    if (last === undefined) return yield* Effect.fail("unknown-offset" as const);
+    const countThrough = () =>
+      Effect.map(
+        attempt(
+          "mutate.preflight-prefix",
+          sql<CountDatabaseRow>`SELECT COUNT(*) AS count FROM streamsy_messages
+ WHERE stream_id = ${id} AND msg_offset <= ${through}${lockingRead(sql, "update")}`,
+        ),
+        countOf,
+      );
+
+    if (last === undefined)
+      // A stream that was never trimmed or compacted has nothing to remove at the zero offset,
+      // or below its first message.
+      return record.horizon === undefined && (yield* countThrough()) === 0
+        ? Option.none()
+        : yield* Effect.fail("unknown-offset" as const);
 
     const copies = Array.flatMap(operation.head, (message) =>
       HeadMessages.$is("Copy")(message) ? [message.offset] : [],
@@ -610,13 +606,7 @@ const preflightReplace = (
       if (countOf(found) !== offsets.length) return yield* Effect.fail("changed" as const);
     }
 
-    const removed = yield* attempt(
-      "mutate.preflight-prefix",
-      sql<CountDatabaseRow>`SELECT COUNT(*) AS count FROM streamsy_messages
- WHERE stream_id = ${id} AND msg_offset <= ${through}${lockingRead(sql, "update")}`,
-    );
-
-    return Option.some({ removed: countOf(removed), timestamp: last.timestamp });
+    return Option.some({ removed: yield* countThrough(), timestamp: last.timestamp });
   });
 
 /** Runs of the same kind, with the place of the first message of each. */
@@ -763,13 +753,8 @@ const preflight = (
               record: Option.none(),
             });
 
-          const oldest = yield* oldestOffset(
-            sql,
-            "mutate.preflight-fork-source",
-            operation.forkSource.id,
-          );
-
-          if (hasReplacedPrefix({ oldest, horizon: source.value.horizon }))
+          // Every trim and compact sets the trim point, so the record alone shows one.
+          if (source.value.horizon !== undefined)
             return yield* new MutationRejected({ index, reason: "forked", record: Option.none() });
         }
 
@@ -943,9 +928,8 @@ const applyMutation = (
         }
 
         yield* replacePrefix(sql, operation, facts);
-        const next = withHorizon(current, operation.horizon);
-
-        if (next.horizon !== current.horizon) yield* updateRecord(sql, next);
+        const next = withHorizon(current, trimPoint(operation.through));
+        yield* updateRecord(sql, next);
         records.set(id, next);
         results.push(OperationResults.PrefixReplaced({ record: next, removed: facts.removed }));
         continue;

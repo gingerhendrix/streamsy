@@ -168,7 +168,7 @@ export const readersRestart = Effect.fn("Test.readersRestart")(function* (rounds
   return stats;
 });
 
-/** One message can take the place of one at the same offset. Only the trim point shows that. */
+/** A replace that commits during the plan, even with one message at the same offset, plans again. */
 export const plansSeeTheTrimPoint = Effect.gen(function* () {
   const stream = (yield* Facts).at({ id: "plans" });
   yield* stream.create();
@@ -200,7 +200,10 @@ export const plansSeeTheTrimPoint = Effect.gen(function* () {
   check("items", (yield* stream.collect()).items, [{ n: 105 }]);
 });
 
-/** A pin from the start, whose one message a custom compact replaced at the same offset. */
+/**
+ * A pin from the start, whose one message a custom compact replaced at the same offset. A read
+ * from "-1" never fails, so only the trim point in the pin shows the replace.
+ */
 export const pinsSeeTheTrimPoint = Effect.gen(function* () {
   for (const [name, replaced] of [
     ["kept", false],

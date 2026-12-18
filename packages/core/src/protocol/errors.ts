@@ -143,8 +143,10 @@ export class InvalidReadRequest extends Schema.TaggedError<InvalidReadRequest>()
 ) {}
 
 /**
- * The stream still exists, but it no longer has all the messages after `offset`. A read from
- * `"-1"` gets the messages that are left. A retry at the same offset fails again.
+ * The stream still exists, but it no longer has all the messages after `offset`, because a trim
+ * or a compact removed some. A compact of a State stream causes it too (`REF-sg4su2`). A read
+ * from `"-1"` gets the head of the last trim or compact and then the newer messages. A retry at
+ * the same offset fails again.
  */
 export class OffsetGone extends Schema.TaggedError<OffsetGone>()("OffsetGone", {
   id: StreamId,

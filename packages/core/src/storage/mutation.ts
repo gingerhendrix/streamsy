@@ -45,8 +45,13 @@ export const Operation = Schema.Union([
    * Remove every message at or below `through` and store `head` in their place. Message `k` of
    * `n` goes to sub-offset `k` of the sequence before `through`, and the last one to `through`.
    * Each gets the append time of the message that was at `through`. Of the stream record, only
-   * `horizon` changes. When an earlier replace already covers `through`, or no message is at or
-   * below it, the operation applies with `removed: 0` and writes nothing.
+   * `horizon` changes: storage sets it to the trim point of `through`, the offset of message 1
+   * of the head, whatever the size of the head (`REF-sg4su2`, `REF-v94fdp`). So every replace
+   * that removes messages moves `horizon` strictly forward.
+   *
+   * The operation applies with `removed: 0` and writes nothing when the `horizon` of the record
+   * already covers `through`, or when the stream has no `horizon` and no message at or below
+   * `through`, as at the zero offset.
    */
   Schema.TaggedStruct("ReplacePrefix", {
     streamId: StreamId,
@@ -54,21 +59,12 @@ export const Operation = Schema.Union([
     /** `createdAt` of the stream that the head was planned from. */
     expectedCreatedAt: Schema.Finite,
     /**
-     * The oldest message of the stream itself, read before the head was planned. Every replace
-     * that removes a message moves it, so it shows that the planned messages are still there.
-     * It is checked only when there is something to remove.
-     */
-    expectedOldest: StreamsyOffset,
-    /**
-     * `horizon` of the stream record, read before the messages. Absent means that the record had
-     * none. A head of one message can replace the oldest message at the same offset, and then
-     * only the horizon shows it. Like `expectedOldest`, it is checked only when there is
-     * something to remove.
+     * `horizon` of the stream record, read before the head was planned. Absent means that the
+     * record had none. Every replace that removes a message moves it, so it shows that the
+     * planned messages are still there. It is checked only when there is something to remove.
      */
     expectedHorizon: Schema.optionalKey(StreamsyOffset),
     head: Schema.Array(HeadMessage),
-    /** The new `horizon` of the stream record. Absent clears it. */
-    horizon: Schema.optionalKey(StreamsyOffset),
   }),
 ]);
 
@@ -102,10 +98,7 @@ export class MutationRejected extends Schema.TaggedError<MutationRejected>()("Mu
     "unknown-offset",
     /** `ReplacePrefix` on a fork or a fork source, or a fork of a trimmed or compacted stream. */
     "forked",
-    /**
-     * `ReplacePrefix`: another `createdAt`, oldest message or horizon, or a message to copy is
-     * missing.
-     */
+    /** `ReplacePrefix`: another `createdAt` or horizon, or a message to copy is missing. */
     "changed",
   ]),
   record: Schema.Option(StreamRecord),

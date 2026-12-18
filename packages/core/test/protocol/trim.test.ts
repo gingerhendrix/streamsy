@@ -137,7 +137,7 @@ for (const constrained of [false, true])
             [offsetAt(4), `{"n":4}`],
             [offsetAt(5), `{"n":5}`],
           ]);
-          expect(yield* recordOf(idOf("trim"))).toEqual({ ...before, horizon: offsetAt(3) });
+          expect(yield* recordOf(idOf("trim"))).toEqual({ ...before, horizon: offsetAt(2, 1) });
 
           for (const through of [offsetAt(3), offsetAt(2), offsetAt(2, 7), ZERO_OFFSET])
             expect(yield* stream.trim({ through })).toEqual({ removed: 0 });
@@ -232,14 +232,14 @@ for (const constrained of [false, true])
             yield* none.compact({ through: offsetAt(2), replace: () => Stream.empty }),
           ).toEqual({ removed: 2 });
           expect(yield* stored(idOf("none"))).toEqual([[offsetAt(3), `{"n":3}`]]);
-          expect((yield* recordOf(idOf("none"))).horizon).toBe(offsetAt(2));
+          expect((yield* recordOf(idOf("none"))).horizon).toBe(offsetAt(1, 1));
 
           const last = yield* start("last", 3);
           expect(
             yield* last.compact({ through: offsetAt(3), replace: Stream.takeRight(1) }),
           ).toEqual({ removed: 3 });
           expect(yield* stored(idOf("last"))).toEqual([[offsetAt(3), `{"n":3}`]]);
-          expect((yield* recordOf(idOf("last"))).horizon).toBe(offsetAt(3));
+          expect((yield* recordOf(idOf("last"))).horizon).toBe(offsetAt(2, 1));
         }),
       );
 
@@ -493,7 +493,7 @@ for (const constrained of [false, true])
           const below = yield* over(beforeMessages(trim(2)));
           expect(yield* Effect.flip(below.reader.read(id, { offset: offsetAt(1) }))).toMatchObject({
             _tag: "OffsetGone",
-            earliest: offsetAt(2),
+            earliest: offsetAt(1, 1),
           });
 
           const atPoint = yield* over(beforeMessages(trim(3)));
@@ -508,6 +508,32 @@ for (const constrained of [false, true])
           expect(yield* refusal(next.reader.readNext(id, { offset: offsetAt(4) }))).toBe(
             "OffsetGone",
           );
+        }),
+      );
+
+      it.effect("a trim and then a State compact between the two reads of the record", () =>
+        Effect.gen(function* () {
+          const stream = (yield* Rows).at({ id: "both" });
+          const { id } = Rows.address({ id: "both" });
+          yield* stream.create();
+          yield* stream.append(
+            DurableState.changes(
+              Rows.address({ id: "both" }),
+              Array.map([1, 2, 3, 4, 5] as const, (n) =>
+                DurableState.upsert("row", { id: String(n), n }),
+              ),
+            ),
+          );
+
+          // The trim sets a trim point and the compact moves it on, so the record differs.
+          const both = stream.wire
+            .trim(id, { through: offsetAt(2) })
+            .pipe(Effect.andThen(stream.compact({ through: offsetAt(4) })));
+
+          const reading = yield* over(beforeMessages(both));
+          expect(
+            yield* Effect.flip(reading.reader.read(id, { offset: offsetAt(1) })),
+          ).toMatchObject({ _tag: "OffsetGone", earliest: offsetAt(3, 1) });
         }),
       );
 
@@ -693,13 +719,15 @@ for (const constrained of [false, true])
                 return Effect.orDie(source.trim({ through: offsetAt(1) }));
               }).pipe(Effect.andThen(storage.mutate(batch))),
             messages: (id, window) =>
-              Effect.suspend(() => {
-                // Copy storage reads the prefix first, and then checks the source.
-                if (!pending || !constrained || window.limit !== 1) return Effect.void;
-                pending = false;
+              storage.messages(id, window).pipe(
+                Effect.tap(() => {
+                  // Copy storage reads the prefix first, and then checks the source record.
+                  if (!pending || !constrained || window.until === undefined) return Effect.void;
+                  pending = false;
 
-                return Effect.orDie(source.trim({ through: offsetAt(1) }));
-              }).pipe(Effect.andThen(storage.messages(id, window))),
+                  return Effect.orDie(source.trim({ through: offsetAt(1) }));
+                }),
+              ),
           }));
 
           expect(
@@ -711,7 +739,7 @@ for (const constrained of [false, true])
       );
 
       it.effect(
-        "`Writer.trim` takes a State stream, and a later compact clears its trim point",
+        "`Writer.trim` takes a State stream, and a later compact moves its trim point",
         () =>
           Effect.gen(function* () {
             const stream = (yield* Rows).at({ id: "a" });
@@ -730,8 +758,12 @@ for (const constrained of [false, true])
               "OffsetGone",
             );
             yield* stream.compact({ through: offsetAt(3) });
-            expect((yield* recordOf(id)).horizon).toBeUndefined();
-            expect((yield* stream.wire.read(id, { offset: offsetAt(1) })).messages).toHaveLength(5);
+            expect((yield* recordOf(id)).horizon).toBe(offsetAt(2, 1));
+            expect(yield* refusal(stream.wire.read(id, { offset: offsetAt(1) }))).toBe(
+              "OffsetGone",
+            );
+            // `reset`, `snapshot-start`, row 3, `snapshot-end` and message 4.
+            expect((yield* stream.wire.read(id)).messages).toHaveLength(5);
           }),
       );
     },

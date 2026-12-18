@@ -4,7 +4,7 @@ import { Array, Clock, Effect, Predicate, Option } from "effect";
 import type { StorageFault } from "../fault.ts";
 import type { StorageShape } from "../storage/storage.ts";
 import { StreamId, type StreamConfig, type StreamRecord } from "../schema/index.ts";
-import { ZERO_OFFSET, next, isStreamsyOffset, hasReplacedPrefix } from "../offset/index.ts";
+import { ZERO_OFFSET, next, isStreamsyOffset } from "../offset/index.ts";
 import { configMatches } from "../policy/create-config-matcher.ts";
 import { computeExpiresAtMs } from "../policy/expiry-policy.ts";
 import { ForkPlanBuilder, type ForkDescriptor } from "../policy/fork-plan-builder.ts";
@@ -124,12 +124,10 @@ export const create = Effect.fnUntraced(function* (
 
     if (storage.capabilities.fork === "copy") {
       const prefix = yield* storage.messages(sourceId, { until: plan.record.lifecycle.forkOffset });
-      // Copy storage cannot check the source in the mutation. These reads come after the prefix,
-      // so a trim or compact that commits between them is seen here.
-      const [oldest] = yield* storage.messages(sourceId, { limit: 1 });
-      const horizon = Option.getOrUndefined(yield* storage.record(sourceId))?.horizon;
 
-      if (hasReplacedPrefix({ oldest: oldest?.offset, horizon }))
+      // Copy storage cannot check the source in the mutation. This read comes after the prefix,
+      // so a trim or compact that commits between them is seen here: each one sets the horizon.
+      if (Option.getOrUndefined(yield* storage.record(sourceId))?.horizon !== undefined)
         return yield* replacedSource(id, sourceId);
 
       // The child keeps provenance for config idempotency; copy storage has no lineage edge.

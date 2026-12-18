@@ -5,7 +5,6 @@ import { expect } from "vitest";
 import { DurableState, MemoryStorage, type Offset, StorageFault, Streamsy } from "@streamsy/core";
 import { Streams } from "@streamsy/core/protocol";
 import { CheckpointStore, Projection, ProjectionFault, type Unit } from "@streamsy/projection";
-import type { CheckpointRecord } from "@streamsy/projection/checkpoint";
 import { Workspace } from "./support/compact.ts";
 import { withFamilies } from "./support/families.ts";
 
@@ -84,23 +83,6 @@ const scenario = Effect.fn("Test.scenario")(function* (name: string) {
       store.load(key),
       ({ record }) => Option.getOrThrow(record).pending?.ranges.input,
     ),
-    /** Store the pin as a version without `firstOffset` does. */
-    forgetFirstOffset: Effect.gen(function* () {
-      const { record, token } = yield* store.load(key);
-      const { pending, ...rest } = Option.getOrThrow(record);
-
-      if (pending?.ranges.input === undefined) throw new Error("Expected a pinned unit");
-
-      const { firstOffset, ...range } = pending.ranges.input;
-      expect(firstOffset).toBeDefined();
-
-      const older: CheckpointRecord = {
-        ...rest,
-        pending: { ...pending, ranges: { input: range } },
-      };
-
-      yield* store.compareAndSet(key, token, older);
-    }),
   };
 });
 
@@ -117,48 +99,47 @@ const unreproducible = (
 const last = (offsets: ReadonlyArray<Offset>) => offsets[offsets.length - 1]!;
 
 layer(withFamilies(host(), Workspace, Out))((it) => {
-  it.effect("a compact with as many messages as it removed fails the retry", () =>
+  it.effect("a compact of a range from the start fails the retry through the trim point", () =>
     Effect.gen(function* () {
-      const s = yield* scenario("equal-count");
+      const s = yield* scenario("from-start");
       const offsets = yield* s.write(["a", "a", "a", "a"]);
       yield* s.crash;
-      expect(yield* s.pin).toMatchObject({ count: 4, firstOffset: offsets[0] });
+      const pin = yield* s.pin;
+      // A read from "-1" never fails, so the pin keeps the trim point of the stream, here none.
+      expect(pin).toMatchObject({ from: "-1", count: 4 });
+      expect(pin).not.toHaveProperty("horizon");
       // The snapshot of one row is four messages too, and ends at the same offset.
       expect(yield* s.stream.compact({ through: last(offsets) })).toEqual({ removed: 4 });
-      unreproducible(yield* s.run(), "its first message is at");
+      unreproducible(yield* s.run(), "the input was trimmed or compacted to");
     }),
   );
 
-  it.effect("a compact of a part of the range fails the retry, also without the first offset", () =>
+  it.effect("a compact of a part of a range from an offset fails the retry with OffsetGone", () =>
     Effect.gen(function* () {
-      for (const older of [false, true]) {
-        const s = yield* scenario(`inside-${older}`);
-        const offsets = yield* s.write(["a", "a", "a", "a"]);
-        yield* s.crash;
-
-        if (older) yield* s.forgetFirstOffset;
-        yield* s.stream.compact({ through: offsets[1]! });
-        unreproducible(yield* s.run(), older ? "message 4 is at" : "its first message is at");
-      }
+      const s = yield* scenario("inside");
+      yield* s.write(["a"]);
+      expect(yield* s.run()).toMatchObject({ _tag: "Success", success: { units: 1 } });
+      const offsets = yield* s.write(["a", "a", "a"]);
+      yield* s.crash;
+      const pin = yield* s.pin;
+      expect(pin?.from).not.toBe("-1");
+      expect(pin).not.toHaveProperty("horizon");
+      yield* s.stream.compact({ through: offsets[1]! });
+      unreproducible(yield* s.run(), "the input no longer has the range");
     }),
   );
 
-  it.effect("a pin with and without the first offset retries the same unit", () =>
+  it.effect("a pinned unit retries with the same key", () =>
     Effect.gen(function* () {
-      for (const older of [false, true]) {
-        const s = yield* scenario(`same-unit-${older}`);
-        yield* s.write(["a", "b"]);
-        yield* s.crash;
-
-        if (older) yield* s.forgetFirstOffset;
-        const result = yield* s.run();
-        expect(result).toMatchObject({ _tag: "Success", success: { units: 1, items: 2 } });
-        expect(s.units).toHaveLength(2);
-        // The same key as before the first offset was stored, and nothing new for the handler.
-        expect(s.units[1]?.idempotencyKey).toBe(s.units[0]?.idempotencyKey);
-        expect(s.units[0]?.idempotencyKey).not.toContain("firstOffset");
-        expect(s.units[1]?.ranges.input).not.toHaveProperty("firstOffset");
-      }
+      const s = yield* scenario("same-unit");
+      yield* s.write(["a", "b"]);
+      yield* s.crash;
+      const result = yield* s.run();
+      expect(result).toMatchObject({ _tag: "Success", success: { units: 1, items: 2 } });
+      expect(s.units).toHaveLength(2);
+      // Nothing new for the handler: the pin's own trim point stays out of the unit.
+      expect(s.units[1]?.idempotencyKey).toBe(s.units[0]?.idempotencyKey);
+      expect(s.units[1]?.ranges.input).not.toHaveProperty("horizon");
     }),
   );
 });
@@ -175,7 +156,8 @@ layer(withFamilies(host(5), Workspace, Out))((it) => {
       yield* s.crash;
       const pin = yield* s.pin;
       expect(pin).toMatchObject({ count: 3, nextOffset: last(offsets) });
-      expect(pin?.firstOffset).toMatch(/_0*6$/);
+      // It starts after the third row of the snapshot, above the trim point.
+      expect(pin?.from).toMatch(/_0*5$/);
       yield* s.write(["f"]);
       // This compact removes nothing, so the pin stays good.
       expect(yield* s.stream.compact({ through: last(offsets) })).toEqual({ removed: 0 });

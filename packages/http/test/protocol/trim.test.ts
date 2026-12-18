@@ -14,8 +14,11 @@ const id = StreamId.make("notes");
 
 const contentType = "application/json";
 
-const offsetAt = (sequence: number) =>
-  Offset.make(`${String(sequence).padStart(16, "0")}_${"0".repeat(16)}`);
+const offsetAt = (sequence: number, sub = 0) =>
+  Offset.make(`${String(sequence).padStart(16, "0")}_${String(sub).padStart(16, "0")}`);
+
+/** The trim point of the trim through message 3: just after message 2. */
+const trimPoint = offsetAt(2, 1);
 
 const body = (...numbers: ReadonlyArray<number>) =>
   new TextEncoder().encode(JSON.stringify(numbers));
@@ -82,7 +85,7 @@ it.live("every transport answers 410 with the trim point, and SSE before any 200
       for (const offset of [offsetAt(0), offsetAt(2)]) {
         const response = yield* get(`?offset=${offset}${live}`);
         expect(response.status).toBe(410);
-        expect(response.headers.get("stream-earliest-offset")).toBe(offsetAt(3));
+        expect(response.headers.get("stream-earliest-offset")).toBe(trimPoint);
         expect(response.headers.get("cache-control")).toBe("no-store");
       }
 
@@ -204,7 +207,7 @@ for (const live of ["long-poll", "sse"] as const)
         ]) {
           const failure = yield* Effect.flip(attempt);
           expect(Schema.is(OffsetGone)(failure)).toBe(true);
-          expect(failure).toMatchObject({ id, offset: offsetAt(1), earliest: offsetAt(3) });
+          expect(failure).toMatchObject({ id, offset: offsetAt(1), earliest: trimPoint });
         }
 
         expect((yield* reader.read(id)).messages).toHaveLength(2);

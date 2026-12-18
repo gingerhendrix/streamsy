@@ -118,14 +118,23 @@ const modelAt = (history: ReadonlyArray<Written>, through: Offset) => {
 };
 
 /**
- * Random histories with compacts between the appends. Fresh readers, readers that were behind,
- * readers that stopped inside a snapshot, a `StateTable` and its runner must all end with the
- * rows of the full history. The host's `readLimit` must be small, so that readers do stop there.
+ * Random histories with compacts between the appends. Fresh readers, readers that were behind
+ * and started again from "-1", readers that stopped inside a snapshot, a `StateTable` and its
+ * runner must all end with the rows of the full history. The host's `readLimit` must be small, so that readers do stop there.
  */
 export const readersConverge = Effect.fn("Test.readersConverge")(function* (seeds: number) {
   const workspaces = yield* Workspace;
   const owner = yield* StorageOwner;
-  const stats = { compacted: 0, open: 0, atTail: 0, repeated: 0, insideHead: 0, behind: 0 };
+
+  const stats = {
+    compacted: 0,
+    open: 0,
+    atTail: 0,
+    repeated: 0,
+    insideHead: 0,
+    behind: 0,
+    restarted: 0,
+  };
 
   for (let seed = 1; seed <= seeds; seed++) {
     const next = random(seed * 7919);
@@ -137,12 +146,26 @@ export const readersConverge = Effect.fn("Test.readersConverge")(function* (seed
     const history: Array<Written> = [];
     const readers: Array<Model> = [];
 
-    const follow = (model: Model, pages: number) =>
+    const pagesOf = (model: Model, pages: number) =>
       stream.read({ offset: model.offset }).pipe(
         Stream.take(pages),
         Stream.runForEach((batch) =>
           Effect.sync(() => {
             model.apply(batch.items, batch.offset);
+          }),
+        ),
+      );
+
+    // A reader below the trim point of a compact gets `OffsetGone`, and reads from "-1" again.
+    // The `reset` at the start of the snapshot clears its rows.
+    const follow = (model: Model, pages: number) =>
+      pagesOf(model, pages).pipe(
+        Effect.catchTag("OffsetGone", () =>
+          Effect.suspend(() => {
+            stats.restarted++;
+            model.offset = "-1";
+
+            return pagesOf(model, pages);
           }),
         ),
       );

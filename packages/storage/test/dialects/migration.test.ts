@@ -192,14 +192,15 @@ for (const dialect of [sqlDialects.pg, sqlDialects.mysql]) {
                     streamId: id,
                     through: offsetAt(1),
                     expectedCreatedAt: 5,
-                    expectedOldest: offsetAt(1),
                     head: [],
-                    horizon: offsetAt(1),
                   },
                 ],
               });
               expect(yield* storage.record(id)).toEqual(
-                Option.some({ ...before, horizon: offsetAt(1) }),
+                Option.some({
+                  ...before,
+                  horizon: StreamsyOffset.make("0000000000000000_0000000000000001"),
+                }),
               );
               expect(
                 Array.map(yield* storage.messages(id, {}), ({ data }) =>

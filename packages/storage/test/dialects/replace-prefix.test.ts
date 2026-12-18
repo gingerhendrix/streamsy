@@ -78,7 +78,6 @@ const replace = (through: number, head: ReadonlyArray<HeadMessage>): Mutation =>
       streamId: id,
       through: offsetAt(through),
       expectedCreatedAt: 0,
-      expectedOldest: offsetAt(1),
       head,
     },
   ],

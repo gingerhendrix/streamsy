@@ -21,8 +21,7 @@ import { createNotifier } from "./notifier.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- This Layer owns the boundary and its exact stream state.
 import { makeBoundary } from "./boundary.ts";
 import { changes } from "./changes.ts";
-import { oldestOffset, rejectReplace, replacePrefix } from "./prefix.ts";
-import { hasReplacedPrefix } from "../../offset/index.ts";
+import { rejectReplace, replacePrefix } from "./prefix.ts";
 
 interface CommitResult {
   outcome: MutationApplied;
@@ -64,8 +63,8 @@ function reject(
       )
         return rejected("fork-source-gone");
 
-      if (hasReplacedPrefix({ oldest: oldestOffset(source), horizon: source.record.horizon }))
-        return rejected("forked");
+      // Every trim and compact sets the trim point, so the record alone shows one.
+      if (source.record.horizon !== undefined) return rejected("forked");
     }
 
     return undefined;

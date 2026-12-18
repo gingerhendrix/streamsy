@@ -46,43 +46,22 @@ export const before = (offset: StreamsyOffset): StreamsyOffset =>
       : offset;
 
 /**
- * Whether the stream whose oldest message is at `oldest` begins with a head of two or more
- * messages, such as a stored snapshot. An append always gives sub-offset 0, and such a head
- * starts at sub-offset 1.
+ * The trim point that a trim or compact at `through` sets, whatever the size of its head: the
+ * offset of the first message of the head. A reader part way through the head is above it, and
+ * every cursor below `through` that is not in the head is below it (`REF-v94fdp`). `through` must
+ * be the offset of an appended message, so it is above the zero offset.
  */
-const startsWithHead = (oldest: StreamsyOffset): boolean => parseSub(oldest) > 0n;
+export const trimPoint = (through: StreamsyOffset): StreamsyOffset => headOffset(through, 1);
+
+/** The `through` of the trim or compact that left the trim point `horizon`. */
+export const trimmedThrough = (horizon: StreamsyOffset): StreamsyOffset => next(horizon);
 
 /**
- * The lowest cursor that can still be read after a trim at `through` that stored `count`
- * messages: the first message of a head of two or more, so that a reader part way through the
- * head is above it, and else `through`.
+ * Whether a trim or compact at `through` has nothing to remove because an earlier one, which
+ * left the trim point `horizon`, already covers it. Every trim and compact sets the trim point
+ * (`REF-sg4su2`), so a stream without one was never trimmed or compacted.
  */
-export const trimPoint = (through: StreamsyOffset, count: number): StreamsyOffset =>
-  count >= 2 ? headOffset(through, 1) : through;
-
-/** The `through` of the trim that left the trim point `horizon`. */
-export const trimmedThrough = (horizon: StreamsyOffset): StreamsyOffset =>
-  startsWithHead(horizon) ? next(horizon) : horizon;
-
-/** What a stream shows of the trims and compacts before now. */
-interface Prefix {
-  /** The oldest message of the stream itself. */
-  readonly oldest: StreamsyOffset | undefined;
-  /** The trim point of the stream record. */
-  readonly horizon: StreamsyOffset | undefined;
-}
-
-/**
- * Whether replacing the messages at or below `through` has nothing to remove: there is no
- * message there, or an earlier replace already covers `through`. A head of one message looks
- * like an ordinary message, so only `horizon` shows it.
- */
-export const isPrefixReplaced = ({ oldest, horizon }: Prefix, through: StreamsyOffset): boolean =>
-  oldest === undefined ||
-  through < oldest ||
-  (startsWithHead(oldest) && through <= next(oldest)) ||
-  (horizon !== undefined && through <= trimmedThrough(horizon));
-
-/** Whether an earlier trim or compact removed messages of this stream. Such a stream cannot fork. */
-export const hasReplacedPrefix = ({ oldest, horizon }: Prefix): boolean =>
-  horizon !== undefined || (oldest !== undefined && startsWithHead(oldest));
+export const isReplacedThrough = (
+  horizon: StreamsyOffset | undefined,
+  through: StreamsyOffset,
+): boolean => horizon !== undefined && through <= trimmedThrough(horizon);

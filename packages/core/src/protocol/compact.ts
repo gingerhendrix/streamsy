@@ -2,7 +2,7 @@
 /* oxlint-disable anti-slop/no-shape-in-symbol-names */
 import { Array, Effect, Option, Result, Stream } from "effect";
 import type { StorageFault } from "../fault.ts";
-import { before, isPrefixReplaced, isStreamsyOffset, trimPoint } from "../offset/index.ts";
+import { ZERO_OFFSET, before, isReplacedThrough, isStreamsyOffset } from "../offset/index.ts";
 import type {
   Offset,
   StoredMessage,
@@ -134,30 +134,23 @@ const snapshotOf = ({ live }: Plan): ReadonlyArray<HeadMessage> => [
   control("snapshot-end"),
 ];
 
-/** What a plan stores in place of the messages that it removes. */
-interface Replacement {
-  readonly head: ReadonlyArray<HeadMessage>;
-  /** Whether a reader below `through` can read on from the head, as from a stored snapshot. */
-  readonly resumable: boolean;
-}
-
-/** The trim point that the plan read, and the new one. */
-interface Horizons {
+/** The trim point that the plan read. Absent when the stream had none. */
+interface Expected {
   expectedHorizon?: StreamsyOffset;
-  horizon?: StreamsyOffset;
 }
 
 /**
- * Replace the messages at or below `through` with the messages that `plan` decides. The plan
- * runs without a lock, because only another replace or a delete can change those messages.
- * Storage then checks the plan and applies it in one transaction. A plan that met such a change
- * runs again, and so does one that returns `None`.
+ * Replace the messages at or below `through` with the head that `plan` returns. The plan runs
+ * without a lock, because only another replace or a delete can change those messages. Storage
+ * then checks the plan and applies it in one transaction. Every replace moves the `horizon` of
+ * the stream record forward, so the record alone shows a replace since the plan. A plan that
+ * met such a change runs again, and so does one that returns `None`.
  */
 const replacePrefix = Effect.fnUntraced(function* <E, R>(
   storage: StorageShape,
   id: StreamId,
   through: Offset,
-  plan: (through: StreamsyOffset) => Effect.Effect<Option.Option<Replacement>, E, R>,
+  plan: (through: StreamsyOffset) => Effect.Effect<Option.Option<ReadonlyArray<HeadMessage>>, E, R>,
 ): Effect.fn.Return<TrimResult, TrimError | StorageFault | E, R> {
   const invalid = (message: string) => new InvalidTrimRequest({ id, message });
   const unknown = () => invalid(`${through} is not the offset of a message in this stream`);
@@ -168,8 +161,6 @@ const replacePrefix = Effect.fnUntraced(function* <E, R>(
   if (!isStreamsyOffset(through)) return yield* unknown();
 
   for (let attempt = 0; attempt < REPLACE_ATTEMPT_LIMIT; attempt++) {
-    // The record comes before the messages, so storage finds each replace since this read: one
-    // that kept the oldest offset has changed the horizon.
     const found = yield* expireIfNeeded(storage, id);
 
     if (Option.isNone(found)) return yield* new StreamNotFound({ id });
@@ -182,38 +173,37 @@ const replacePrefix = Effect.fnUntraced(function* <E, R>(
 
     if (through > record.currentOffset) return yield* unknown();
 
-    // Read the message at `through` before the oldest one. If another replace removes it
-    // between the two reads, the oldest one then shows that nothing is left to do. Read the
-    // oldest one before the plan: storage checks it, so it finds each replace since this read.
+    // The zero offset holds no message. It is the tail of a stream with none.
+    if (through === ZERO_OFFSET || isReplacedThrough(horizon, through)) return { removed: 0 };
+
     const target = yield* storage.messages(id, {
       after: before(through),
       until: through,
       limit: 1,
     });
 
-    const oldest = yield* oldestOffset(storage, id);
+    if (target.length === 0) {
+      // Another replace can remove the message after the record was read.
+      if (yield* isReplaced(storage, record)) continue;
 
-    if (oldest === undefined || isPrefixReplaced({ oldest, horizon }, through))
-      return { removed: 0 };
+      return yield* unknown();
+    }
 
-    if (target.length === 0) return yield* unknown();
     const planned = yield* Effect.result(plan(through));
 
     if (Result.isFailure(planned)) {
       // A plan that read past another replace saw only a part of the messages, so its failure
       // says nothing about the stream. Plan again.
-      if (yield* isReplaced(storage, record, oldest)) continue;
+      if (yield* isReplaced(storage, record)) continue;
 
       return yield* Effect.fail(planned.failure);
     }
 
     if (Option.isNone(planned.success)) continue;
-    const { head, resumable } = planned.success.value;
-    const horizons: Horizons = {};
 
-    if (horizon !== undefined) horizons.expectedHorizon = horizon;
+    const expected: Expected = {};
 
-    if (!resumable) horizons.horizon = trimPoint(through, head.length);
+    if (horizon !== undefined) expected.expectedHorizon = horizon;
 
     const removed = yield* storage
       .mutate({
@@ -222,9 +212,8 @@ const replacePrefix = Effect.fnUntraced(function* <E, R>(
             streamId: id,
             through,
             expectedCreatedAt: record.config.createdAt,
-            expectedOldest: oldest,
-            head,
-            ...horizons,
+            ...expected,
+            head: planned.success.value,
           }),
         ],
       })
@@ -260,23 +249,15 @@ const replacePrefix = Effect.fnUntraced(function* <E, R>(
   return yield* new StreamBusy({ id });
 });
 
-const oldestOffset = (storage: StorageShape, id: StreamId) =>
-  storage.messages(id, { limit: 1 }).pipe(Effect.map(([oldest]) => oldest?.offset));
-
-/** Whether another replace or a delete changed the stream since `record` and `oldest` were read. */
-const isReplaced = Effect.fnUntraced(function* (
-  storage: StorageShape,
-  record: StreamRecord,
-  oldest: StreamsyOffset,
-) {
+/** Whether another replace or a delete changed the stream since `record` was read. */
+const isReplaced = Effect.fnUntraced(function* (storage: StorageShape, record: StreamRecord) {
   const latest = yield* storage.record(record.id);
 
   return (
     Option.isNone(latest) ||
     latest.value.lifecycle.softDeleted ||
     latest.value.config.createdAt !== record.config.createdAt ||
-    latest.value.horizon !== record.horizon ||
-    (yield* oldestOffset(storage, record.id)) !== oldest
+    latest.value.horizon !== record.horizon
   );
 });
 
@@ -302,7 +283,7 @@ export const compact = Effect.fnUntraced(function* (
           message: `A State snapshot is open at ${through}`,
         });
 
-      return Option.some({ head: snapshotOf(plan), resumable: true });
+      return Option.some(snapshotOf(plan));
     }),
   );
 }, streamSpan("Protocol.compact"));
@@ -313,9 +294,7 @@ export const trim = Effect.fnUntraced(function* (
   id: StreamId,
   options: TrimOptions,
 ): Effect.fn.Return<TrimResult, TrimError | StorageFault> {
-  return yield* replacePrefix(storage, id, options.through, () =>
-    Effect.succeedSome({ head: [], resumable: false }),
-  );
+  return yield* replacePrefix(storage, id, options.through, () => Effect.succeedSome([]));
 }, streamSpan("Protocol.trim"));
 
 /** Replace the messages at or below `through` with the messages that `options.replace` returns. */
@@ -340,7 +319,7 @@ export const replace = Effect.fnUntraced(function* <E2, R>(
             message: `${message.offset} is after ${through}, so it cannot be copied`,
           });
 
-      return Option.some({ head, resumable: false });
+      return Option.some(head);
     }),
   );
 }, streamSpan("Protocol.replace"));

@@ -272,8 +272,8 @@ export interface Common<
   readonly params?: C;
   readonly inputs: I & Within<C, I>;
   /**
-   * What to do when a trim or a custom compact removed messages that this input has not read.
-   * A compact of a State stream never does that.
+   * What to do when a trim or a compact removed messages that this input has not read. A
+   * compact of a State stream does that too, and an input on one keeps the default.
    *
    * - `"fail"`, the default: the binding stops with `ProjectionFault` and reason
    *   `HistoryUnavailable`. It keeps its checkpoint.

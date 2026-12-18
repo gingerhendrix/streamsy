@@ -1,19 +1,19 @@
 import { Array, Predicate } from "effect";
-import { headOffset, isPrefixReplaced } from "../../offset/index.ts";
+import { headOffset, isReplacedThrough, trimPoint } from "../../offset/index.ts";
 import type { StoredMessage, StreamsyOffset } from "../../schema/index.ts";
 import { HeadMessages, type MutationRejected, type Operation } from "../mutation.ts";
 import { withHorizon, type Entry } from "./state.ts";
 
 type ReplacePrefix = Extract<Operation, { _tag: "ReplacePrefix" }>;
 
-/** An entry's own messages can be out of order, so this looks at each one. */
-export const oldestOffset = (entry: Entry): StreamsyOffset | undefined =>
-  Array.reduce(
-    entry.messages,
-    undefined,
-    (oldest: StreamsyOffset | undefined, { offset }): StreamsyOffset | undefined =>
-      oldest === undefined || offset < oldest ? offset : oldest,
-  );
+/**
+ * Whether the operation has nothing to remove: the trim point already covers `through`, or the
+ * stream was never trimmed or compacted and has no message at or below `through`.
+ */
+const isNoop = (entry: Entry, through: StreamsyOffset): boolean =>
+  entry.record.horizon === undefined
+    ? !Array.some(entry.messages, ({ offset }) => offset <= through)
+    : isReplacedThrough(entry.record.horizon, through);
 
 /** Why storage refuses the operation, or `undefined` when it applies. */
 export const rejectReplace = (
@@ -27,13 +27,9 @@ export const rejectReplace = (
 
   if (forked || lifecycle.forkedFrom !== undefined) return "forked";
 
-  const { horizon } = entry.record;
-  const oldest = oldestOffset(entry);
+  if (isNoop(entry, operation.through)) return undefined;
 
-  if (isPrefixReplaced({ oldest, horizon }, operation.through)) return undefined;
-
-  if (oldest !== operation.expectedOldest || horizon !== operation.expectedHorizon)
-    return "changed";
+  if (entry.record.horizon !== operation.expectedHorizon) return "changed";
   const offsets = new Set(Array.map(entry.messages, ({ offset }) => offset));
 
   if (!offsets.has(operation.through)) return "unknown-offset";
@@ -50,8 +46,7 @@ export const rejectReplace = (
 export const replacePrefix = (entry: Entry, operation: ReplacePrefix): number => {
   const { head, through } = operation;
 
-  if (isPrefixReplaced({ oldest: oldestOffset(entry), horizon: entry.record.horizon }, through))
-    return 0;
+  if (isNoop(entry, through)) return 0;
   const stored = new Map(Array.map(entry.messages, (message) => [message.offset, message]));
 
   const at = (offset: StreamsyOffset): StoredMessage => {
@@ -78,7 +73,7 @@ export const replacePrefix = (entry: Entry, operation: ReplacePrefix): number =>
   const kept = Array.filter(entry.messages, ({ offset }) => offset > through);
   const removed = entry.messages.length - kept.length;
   entry.messages = [...replacement, ...kept];
-  entry.record = withHorizon(entry.record, operation);
+  entry.record = withHorizon(entry.record, { horizon: trimPoint(through) });
 
   return removed;
 };

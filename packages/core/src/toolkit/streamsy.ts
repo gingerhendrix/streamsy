@@ -264,8 +264,9 @@ export interface StateOperations<E = never> {
   /**
    * Remove the messages at or below `through` and store a snapshot of the rows at that offset
    * in their place. The tail, `closed` and the TTL do not change, and appends go on meanwhile.
-   * A reader that is behind gets the snapshot and then the later messages. A caught-up reader
-   * sees nothing. Repeating a call removes nothing and succeeds.
+   * A reader whose cursor is below the cut then fails with `OffsetGone`, as after a trim, and
+   * starts again from `"-1"`, which gives the snapshot and then the later messages. A caught-up
+   * reader sees nothing. Repeating a call removes nothing and succeeds.
    *
    * Fails with `InvalidTrimRequest` when `through` is not a message offset of the stream, when
    * a snapshot is open at `through`, or when the stream has a fork or is one. A stream over

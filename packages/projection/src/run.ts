@@ -56,21 +56,9 @@ import {
 } from "@streamsy/core/internal";
 import { GenerationOutputs } from "./per-generation.ts";
 
-/** The parts of a pin that only `reproduce` reads. */
-interface PinChecks {
-  firstOffset?: Offset;
-  horizon?: Offset;
-}
-
-const pinChecks = (firstOffset: Offset | undefined, horizon: Offset | undefined) => {
-  const checks: PinChecks = {};
-
-  if (firstOffset !== undefined) checks.firstOffset = firstOffset;
-
-  if (horizon !== undefined) checks.horizon = horizon;
-
-  return checks;
-};
+/** The part of a pin that only `reproduce` reads: the trim point of a range from "-1". */
+const pinHorizon = (from: InputOffset, horizon: Offset | undefined) =>
+  from === START && horizon !== undefined ? { horizon } : {};
 
 /** The result of one `pass`: one committed unit (`committed`), or no input or wake to commit. */
 export interface PassResult<Inputs extends InputMap = InputMap> {
@@ -229,7 +217,6 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     });
   let batch: Slices<Inputs>;
   let counts: Record<string, number>;
-  let firstOffsets: Record<string, Offset | undefined>;
   let horizons: Record<string, Offset | undefined>;
   let count = 0;
   let due = pending?.due;
@@ -247,7 +234,6 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
 
   if (pending !== undefined) {
     counts = Record.map(pending.ranges, (range) => range.count);
-    firstOffsets = Record.map(pending.ranges, (range) => range.firstOffset);
     horizons = Record.map(pending.ranges, (range) => range.horizon);
     const slices: Record<string, Slice<unknown>> = {};
 
@@ -281,7 +267,6 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     batch = read.slices;
     count = read.items;
     counts = read.counts;
-    firstOffsets = read.firstOffsets;
     horizons = read.horizons;
 
     // Whether the read is a unit even if it found no messages.
@@ -326,16 +311,13 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
     (slice) => slice.gone === true,
   );
 
-  // The handler sees these ranges, so the pin's own `firstOffset` and `horizon` stay out of them.
+  // The handler sees these ranges, so the pin's own `horizon` stays out of them.
   const ranges: Record<string, Range> =
     pending === undefined
       ? dueOnly
         ? {}
         : readRanges
-      : Record.map(
-          pending.ranges,
-          ({ firstOffset: _firstOffset, horizon: _horizon, ...range }) => range,
-        );
+      : Record.map(pending.ranges, ({ horizon: _horizon, ...range }) => range);
 
   const unit = unitOf(projection.id, projection.generation, projection.params, ranges, due);
 
@@ -464,10 +446,7 @@ const step = Effect.fnUntraced(function* <Inputs extends InputMap, E, R, Q, Resu
         {
           ...range,
           count: Option.getOrElse(Record.get(counts, name), () => 0),
-          ...pinChecks(
-            Option.getOrUndefined(Record.get(firstOffsets, name)),
-            Option.getOrUndefined(Record.get(horizons, name)),
-          ),
+          ...pinHorizon(range.from, Option.getOrUndefined(Record.get(horizons, name))),
           closed: batch[name]?.closed ?? false,
           upToDate: batch[name]?.upToDate ?? false,
         },

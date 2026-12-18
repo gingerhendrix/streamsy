@@ -1,5 +1,8 @@
 /* oxlint-disable effecttsgo/strict-effect-provide, effecttsgo/global-fetch -- Each test owns a complete host over a real local HTTP server. */
-/** A sync client whose position is below a compact, over HTTP and SQLite. */
+/**
+ * A sync client whose position is below a compact, over HTTP and SQLite. Its read gets `410`,
+ * and the follower reads again from "-1" on the same replica (`REF-2gjr5p`).
+ */
 import { DurableState, Offset, Streamsy } from "@streamsy/core";
 import { Http, RemoteStreams } from "@streamsy/http";
 import { listener } from "@streamsy/http/bun";
@@ -55,7 +58,13 @@ const makeLink = () => {
   return { link, fetch: Object.assign(request, { preconnect: fetch.preconnect }) };
 };
 
-test("a client below the compact converges when it reconnects", () =>
+const rowsOf = ({ rows }: { readonly rows: ReadonlyArray<typeof Item.Type> }) =>
+  Array.sort(
+    Array.map(rows, (row) => `${row.id}=${row.total}`),
+    Order.String,
+  );
+
+test("a client below the compact starts again from the start and converges at once", () =>
   Effect.gen(function* () {
     const server = yield* Layer.build(host);
     const base = HttpServer.formatAddress(Context.get(server, HttpServer.HttpServer).address);
@@ -82,21 +91,25 @@ test("a client below the compact converges when it reconnects", () =>
 
     const entry = yield* Context.get(client, Sync.Engine).entry(all, params);
 
+    // Every result that a subscriber sees.
+    const seen: Array<ReadonlyArray<string>> = [];
+    yield* Effect.forkScoped(
+      entry.results.pipe(
+        Stream.runForEach((result) => Effect.sync(() => seen.push(rowsOf(result)))),
+      ),
+    );
+
     const shows = (expected: ReadonlyArray<string>) =>
       entry.results.pipe(
-        Stream.map(({ rows }) =>
-          Array.sort(
-            Array.map(rows, (row) => `${row.id}=${row.total}`),
-            Order.String,
-          ),
-        ),
+        Stream.map(rowsOf),
         Stream.filter((rows) => JSON.stringify(rows) === JSON.stringify(expected)),
         Stream.runHead,
         Effect.map(Option.getOrThrow),
         Effect.timeout("10 seconds"),
       );
 
-    yield* shows(["changed=1", "deleted=1", "same=1"]);
+    const before = ["changed=1", "deleted=1", "same=1"];
+    yield* shows(before);
     link.down = true;
     // A long-poll that started before the link went down ends without data.
     yield* Effect.sleep("200 millis");
@@ -109,7 +122,13 @@ test("a client below the compact converges when it reconnects", () =>
     expect(Offset.compare(position, through)).toBeLessThan(0);
 
     link.offsets.length = 0;
+    seen.length = 0;
     link.down = false;
-    yield* shows(["added=1", "after=1", "changed=2", "same=1"]);
-    expect(link.offsets[0]).toBe(position);
+    const after = ["added=1", "after=1", "changed=2", "same=1"];
+    yield* shows(after);
+    // The read at its position got `410`, and the next one read from the start.
+    expect(link.offsets.slice(0, 2)).toEqual([position, "-1"]);
+    // The catch-up after the restart applies at once: no subscriber sees a part of the snapshot.
+
+    for (const rows of seen) expect([before, after]).toContainEqual(rows);
   }).pipe(Effect.scoped, Effect.runPromise));

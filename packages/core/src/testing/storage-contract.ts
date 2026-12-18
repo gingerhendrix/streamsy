@@ -175,22 +175,15 @@ const replace = (
   through: StreamsyOffset,
   head: ReadonlyArray<HeadMessage>,
   {
-    oldest = at(1),
     createdAt = 0,
-    ...horizons
-  }: {
-    readonly oldest?: StreamsyOffset;
-    readonly createdAt?: number;
-    readonly expectedHorizon?: StreamsyOffset;
-    readonly horizon?: StreamsyOffset;
-  } = {},
+    ...expected
+  }: { readonly createdAt?: number; readonly expectedHorizon?: StreamsyOffset } = {},
 ): Operation => ({
-  ...horizons,
+  ...expected,
   _tag: "ReplacePrefix",
   streamId: id,
   through,
   expectedCreatedAt: createdAt,
-  expectedOldest: oldest,
   head,
 });
 
@@ -1519,8 +1512,9 @@ export const StorageContract = {
             ]),
           );
 
+          const after = { ...before, horizon: headOffset(through, 1) };
           expect(out.results).toEqual([
-            { _tag: "PrefixReplaced", record: before, removed: awkward.length + 1 },
+            { _tag: "PrefixReplaced", record: after, removed: awkward.length + 1 },
           ]);
           const texts = ["start", ...awkward, "middle", awkward[0], "end"];
           const time = (awkward.length + 1) * 10;
@@ -1532,7 +1526,7 @@ export const StorageContract = {
             ]),
             [next(through), time + 10, "later"],
           ]);
-          expect(yield* current).toEqual(before);
+          expect(yield* current).toEqual(after);
           expect(yield* storage.producer(id, producerId)).toEqual(
             Option.some({ epoch: 1, lastSeq: 2 }),
           );
@@ -1552,17 +1546,22 @@ export const StorageContract = {
             "e",
             "f",
           ]);
-          yield* mutate(replace(at(3), [copy(at(2))], { oldest: at(2) }));
+          yield* mutate(replace(at(3), [copy(at(2))], { expectedHorizon: headOffset(at(1), 1) }));
           expect((yield* stored())[0]).toEqual([at(3), 30, "b"]);
-          yield* mutate(replace(at(5), [copy(at(3)), copy(at(5))], { oldest: at(3) }));
+          yield* mutate(
+            replace(at(5), [copy(at(3)), copy(at(5))], { expectedHorizon: headOffset(at(3), 1) }),
+          );
           expect(yield* stored()).toEqual([
             [headOffset(at(5), 1), 50, "b"],
             [at(5), 50, "e"],
             [at(6), 60, "f"],
           ]);
           // A later replace can copy any message of an earlier head, its end included.
-          const oldest = headOffset(at(5), 1);
-          yield* mutate(replace(at(6), [copy(at(5)), copy(at(6)), copy(oldest)], { oldest }));
+          const first = headOffset(at(5), 1);
+
+          yield* mutate(
+            replace(at(6), [copy(at(5)), copy(at(6)), copy(first)], { expectedHorizon: first }),
+          );
           expect(yield* stored()).toEqual([
             [headOffset(at(6), 1), 60, "e"],
             [headOffset(at(6), 2), 60, "f"],
@@ -1575,6 +1574,12 @@ export const StorageContract = {
         "38 ReplacePrefix removes nothing below the first message or under an earlier head",
         Effect.gen(function* () {
           yield* fill(["a", "b", "c", "d"]);
+          // A stream that was never trimmed has nothing at the zero offset, and keeps no horizon.
+          const untrimmed = yield* current;
+          expect((yield* mutate(replace(ZERO_OFFSET, []))).results).toEqual([
+            { _tag: "PrefixReplaced", record: untrimmed, removed: 0 },
+          ]);
+          expect(yield* current).toEqual(untrimmed);
           yield* mutate(replace(at(3), [write("x"), write("y"), copy(at(3))]));
           const before = yield* stored();
 
@@ -1604,11 +1609,11 @@ export const StorageContract = {
           rejected(yield* Effect.flip(mutate(replace(headOffset(at(3), 1), []))), "unknown-offset");
           rejected(yield* Effect.flip(mutate(replace(at(2), [], { createdAt: 1 }))), "changed");
 
-          // The oldest message is checked before `through`.
-          for (const oldest of [ZERO_OFFSET, at(2), headOffset(at(1), 1)])
+          // The horizon is checked before `through`.
+          for (const expectedHorizon of [ZERO_OFFSET, headOffset(at(1), 1)])
             for (const through of [at(2), at(4)])
               rejected(
-                yield* Effect.flip(mutate(replace(through, [write("x")], { oldest }))),
+                yield* Effect.flip(mutate(replace(through, [write("x")], { expectedHorizon }))),
                 "changed",
               );
 
@@ -1621,7 +1626,7 @@ export const StorageContract = {
           expect(yield* stored()).toEqual(before);
 
           // The end of a head took the offset of message 1. A plan from before that head would
-          // copy the wrong message, although it finds one. Its oldest message gives it away.
+          // copy the wrong message, although it finds one. The horizon gives it away.
           yield* mutate(replace(at(1), [write("x"), write("end")]));
           const replaced = yield* stored();
           rejected(
@@ -1632,7 +1637,7 @@ export const StorageContract = {
 
           // The same copies are right in a plan that saw the head.
           yield* mutate(
-            replace(at(3), [copy(at(1)), copy(at(2))], { oldest: headOffset(at(1), 1) }),
+            replace(at(3), [copy(at(1)), copy(at(2))], { expectedHorizon: headOffset(at(1), 1) }),
           );
           expect(Array.map(yield* stored(), ([, , text]) => text)).toEqual(["end", "b"]);
         }),
@@ -1650,7 +1655,6 @@ export const StorageContract = {
                 streamId: child,
                 through: at(1),
                 expectedCreatedAt: 0,
-                expectedOldest: at(1),
                 head: [],
               }),
             ),
@@ -1699,46 +1703,46 @@ export const StorageContract = {
         }),
       );
       test(
-        "43 ReplacePrefix sets the horizon, an append keeps it, and a later replace clears it",
+        "43 ReplacePrefix sets the horizon to the first offset of the head, and an append keeps it",
         Effect.gen(function* () {
           yield* fill(["a", "b", "c", "d"]);
           const before = yield* current;
           expect("horizon" in before).toBe(false);
-          const trimmed = { ...before, horizon: at(1) };
+          // A head of none, of two and of one, each with the same rule.
+          const trimmed = { ...before, horizon: headOffset(at(1), 1) };
 
-          const out = yield* mutate(replace(at(1), [], { horizon: at(1) }));
+          const out = yield* mutate(replace(at(1), []));
           expect(out.results).toEqual([{ _tag: "PrefixReplaced", record: trimmed, removed: 1 }]);
           expect(yield* current).toEqual(trimmed);
 
           yield* mutate(append({ messages: [], patch: { lifecycle: { expiresAtMs: 900 } } }));
-          expect((yield* current).horizon).toBe(at(1));
+          expect((yield* current).horizon).toBe(headOffset(at(1), 1));
 
-          const point = headOffset(at(3), 1);
           yield* mutate(
-            replace(at(3), [write("x"), write("y")], {
-              oldest: at(2),
-              expectedHorizon: at(1),
-              horizon: point,
-            }),
+            replace(at(3), [write("x"), write("y")], { expectedHorizon: headOffset(at(1), 1) }),
           );
-          expect((yield* current).horizon).toBe(point);
+          expect((yield* current).horizon).toBe(headOffset(at(3), 1));
 
-          yield* mutate(replace(at(4), [write("z")], { oldest: point, expectedHorizon: point }));
-          expect("horizon" in (yield* current)).toBe(false);
+          yield* mutate(replace(at(4), [write("z")], { expectedHorizon: headOffset(at(3), 1) }));
+          expect((yield* current).horizon).toBe(headOffset(at(4), 1));
         }),
       );
       test(
         "44 ReplacePrefix at or below the last one changes nothing, after a head of one or none",
         Effect.gen(function* () {
           yield* fill(["a", "b", "c", "d"]);
-          yield* mutate(replace(at(2), [write("sum")], { horizon: at(2) }));
+          yield* mutate(replace(at(2), [write("sum")]));
 
           const unchanged = (through: StreamsyOffset) =>
             Effect.gen(function* () {
               const unmoved = yield* current;
               const messages = yield* stored();
               // The plan need not be right when there is nothing to remove.
-              const out = yield* mutate(replace(through, [write("again")], { oldest: at(9) }));
+
+              const out = yield* mutate(
+                replace(through, [write("again")], { expectedHorizon: at(9) }),
+              );
+
               expect(out.results).toEqual([
                 { _tag: "PrefixReplaced", record: unmoved, removed: 0 },
               ]);
@@ -1746,32 +1750,52 @@ export const StorageContract = {
             });
 
           for (const n of [0, 1, 2]) yield* unchanged(at(n));
-          yield* mutate(
-            replace(at(4), [], { oldest: at(2), expectedHorizon: at(2), horizon: at(4) }),
-          );
+          yield* mutate(replace(at(4), [], { expectedHorizon: headOffset(at(2), 1) }));
           expect(yield* stored()).toEqual([]);
 
           for (const n of [2, 3, 4]) yield* unchanged(at(n));
         }),
       );
       test(
-        "45 ReplacePrefix rejects a plan from before a head of one took the oldest message",
+        "45 every ReplacePrefix that removes messages moves the horizon strictly forward",
         Effect.gen(function* () {
-          yield* fill(["a", "b", "c"]);
-          // The head sits where message 1 was, so the oldest offset is the same before and after.
-          yield* mutate(replace(at(1), [write("sum")], { horizon: at(1) }));
-          const trimmed = yield* current;
-          const messages = yield* stored();
+          const count = 12;
+          yield* fill(Array.makeBy(count, String));
+          let horizon: StreamsyOffset | undefined;
 
-          for (const expected of [{}, { expectedHorizon: at(2) }])
-            rejected(
-              yield* Effect.flip(mutate(replace(at(2), [copy(at(1))], expected))),
-              "changed",
+          // Heads of none, one, two and three messages, at neighbouring and distant offsets.
+          for (const [n, size] of [
+            [1, 1],
+            [2, 0],
+            [3, 2],
+            [4, 1],
+            [6, 3],
+            [7, 0],
+            [10, 2],
+            [12, 1],
+          ] as const) {
+            const head = Array.makeBy(size, (k) => write(`${n}.${k}`));
+
+            const out = yield* mutate(
+              replace(at(n), head, horizon ? { expectedHorizon: horizon } : {}),
             );
-          expect(yield* current).toEqual(trimmed);
-          expect(yield* stored()).toEqual(messages);
-          yield* mutate(replace(at(2), [copy(at(1))], { expectedHorizon: at(1), horizon: at(2) }));
-          expect(Array.map(yield* stored(), ([, , text]) => text)).toEqual(["sum", "c"]);
+
+            expect(out.results[0]).toMatchObject({ _tag: "PrefixReplaced" });
+            const moved = (yield* current).horizon;
+            expect(moved).toBe(headOffset(at(n), 1));
+
+            if (horizon !== undefined) expect(moved! > horizon).toBe(true);
+
+            // A plan from before this replace no longer applies.
+            if (n < count)
+              rejected(
+                yield* Effect.flip(
+                  mutate(replace(at(n + 1), [], horizon ? { expectedHorizon: horizon } : {})),
+                ),
+                "changed",
+              );
+            horizon = moved;
+          }
         }),
       );
 
@@ -1780,7 +1804,7 @@ export const StorageContract = {
           `46 a fork refuses a stream that was trimmed to a head of ${head.length}`,
           Effect.gen(function* () {
             yield* fill(["a", "b", "c"]);
-            yield* mutate(replace(at(2), head, { horizon: at(2) }));
+            yield* mutate(replace(at(2), head));
 
             for (const boundary of [ZERO_OFFSET, at(2), at(3)])
               rejected(yield* Effect.flip(fork(id, child, boundary)), "forked");

@@ -53,8 +53,6 @@ export interface Read<A> {
   readonly slice: Slice<A>;
   /** Stored messages before filtering, used to reproduce a pinned range. */
   readonly count: number;
-  /** The offset of the first stored message, when the reader gave offsets. */
-  readonly firstOffset?: Offset | undefined;
   /** The trim point at the read, when the reader gave it and the stream has one. */
   readonly horizon?: Offset | undefined;
 }
@@ -136,7 +134,6 @@ export const readSlice = Effect.fn("Projection.readSlice")(function* <A, R>(
   return {
     slice,
     count: result.messages.length,
-    firstOffset: offsets?.[0],
     horizon: trimPointOf(result),
   };
 });
@@ -288,14 +285,9 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
     if (page.messages.length === 0) return yield* unreproducible("the input ended early");
     const horizon = trimPointOf(page);
 
-    // A custom compact can put one message at the first offset of the range, in place of the one
-    // that was there. The offsets are then the same, and only the trim point shows it.
-    if (
-      horizon !== undefined &&
-      horizon !== range.horizon &&
-      range.firstOffset !== undefined &&
-      Offset.compare(horizon, range.firstOffset) >= 0
-    )
+    // A read from "-1" never fails with `OffsetGone`, so only the trim point shows a trim or
+    // compact since the pin. A remote read carries no trim point.
+    if (range.from === START && horizon !== undefined && horizon !== range.horizon)
       return yield* unreproducible(`the input was trimmed or compacted to ${horizon}`);
     const pageOffsetsValue = pageOffsets(page);
 
@@ -322,19 +314,6 @@ export const reproduce = Effect.fn("Projection.reproduce")(function* <A, R>(
       return yield* unreproducible("the input is shorter than the pin");
   }
 
-  // A compact that removed a message of the range puts a new offset first. A pin from before
-  // `firstOffset` has only the end to check, where the count can still meet the same offset. A
-  // remote read carries no message offsets, so only a local input has these checks.
-  const first = offsets?.[0];
-
-  if (first !== undefined && range.firstOffset !== undefined && first !== range.firstOffset)
-    return yield* unreproducible(`its first message is at ${first}, not ${range.firstOffset}`);
-
-  const end = offsets?.at(-1);
-
-  if (end !== undefined && end !== range.nextOffset)
-    return yield* unreproducible(`message ${range.count} is at ${end}, not ${range.nextOffset}`);
-
   const slice = {
     from: range.from,
     ...(yield* decodeMessages(input, address, messages, offsets)),
@@ -350,8 +329,6 @@ export interface Pass<Inputs extends InputMap> {
   readonly slices: Slices<Inputs>;
   readonly items: number;
   readonly counts: Record<string, number>;
-  /** The offset of the first stored message of each input whose reader gave offsets. */
-  readonly firstOffsets: Record<string, Offset>;
   /** The trim point of each input whose reader gave one. */
   readonly horizons: Record<string, Offset>;
   /** The inputs that `onOffsetGone: "restart"` read from the start again. */
@@ -367,7 +344,6 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
 ): Effect.fn.Return<Pass<Inputs>, ProjectionFault, InputServices<Inputs>> {
   const slices: Record<string, Slice<unknown>> = {};
   const counts: Record<string, number> = {};
-  const firstOffsets: Record<string, Offset> = {};
   const horizons: Record<string, Offset> = {};
   const restarted = new Set<string>();
   let items = 0;
@@ -390,14 +366,12 @@ export const readInputs = Effect.fn("Projection.readInputs")(function* <Inputs e
 
     if (read.count > 0) counts[name] = read.count;
 
-    if (read.firstOffset !== undefined) firstOffsets[name] = read.firstOffset;
-
     if (read.horizon !== undefined) horizons[name] = read.horizon;
   }
 
   // SAFETY: `slices` has exactly the keys of `inputs`, each read through that input's codec.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: TypeScript cannot correlate Object.entries keys with each decoded input codec.
-  return { slices: slices as Slices<Inputs>, items, counts, firstOffsets, horizons, restarted };
+  return { slices: slices as Slices<Inputs>, items, counts, horizons, restarted };
 });
 
 /** Tagged items in declaration order, then stream order within each input. */

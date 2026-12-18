@@ -247,9 +247,7 @@ test("upgrades a v3 database with data to the version with the trim point", asyn
           streamId: id,
           through: offsetAt(1),
           expectedCreatedAt: 5,
-          expectedOldest: offsetAt(1),
           head: [],
-          horizon: offsetAt(1),
         },
       ],
     }),
@@ -258,7 +256,7 @@ test("upgrades a v3 database with data to the version with the trim point", asyn
 
   const again = await Effect.runPromise(acquire(path));
   expect(await Effect.runPromise(again.storage.record(id))).toEqual(
-    Option.some({ ...before, horizon: offsetAt(1) }),
+    Option.some({ ...before, horizon: StreamsyOffset.make("0000000000000000_0000000000000001") }),
   );
   await Effect.runPromise(Scope.close(again.scope, Exit.void));
   const upgraded = new Database(path, { readonly: true });

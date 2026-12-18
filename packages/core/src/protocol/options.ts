@@ -35,7 +35,8 @@ export interface AppendOptions {
 export interface TrimOptions {
   /**
    * Remove the messages at or below this offset. It must be the offset of a message: a tail, a
-   * read cursor or an item offset that Streamsy returned.
+   * read cursor or an item offset that Streamsy returned. A reader below it then gets
+   * `OffsetGone`, after a trim and after a compact alike.
    */
   readonly through: Offset;
 }

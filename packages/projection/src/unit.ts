@@ -21,15 +21,10 @@ export const PinnedRange = Schema.Struct({
   nextOffset: InputOffset,
   count: Counter,
   /**
-   * The storage offset of the first message, when the reader gave it. A compact that removed a
-   * message of the range puts another offset first. Optional, so a pin without it still loads,
-   * and a process that does not know it ignores it. It is not part of the unit key.
-   */
-  firstOffset: Schema.optionalKey(Offset),
-  /**
-   * The trim point of the stream at the read, when it had one. A custom compact can put another
-   * message at the first offset, and then only the trim point has changed. Like `firstOffset`,
-   * it is optional and not part of the unit key.
+   * The trim point of the stream at the read, for a range that starts at `"-1"`, when the stream
+   * had one. A read from `"-1"` never fails, so only a changed trim point shows that a trim or
+   * compact replaced the start of the range. A range from another offset needs none: its retry
+   * fails with `OffsetGone` (`REF-sg4su2`). Optional and not part of the unit key.
    */
   horizon: Schema.optionalKey(Offset),
   upToDate: Schema.optionalKey(Schema.Boolean),
