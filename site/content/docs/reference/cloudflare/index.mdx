@@ -49,9 +49,9 @@ same<
 
 `Cloudflare.StreamsyObject.make` returns a Durable Object class for an `ObjectConfiguration`. On the first fetch or alarm, the object acquires its storage and builds its routes. After an acquisition succeeds, every later fetch and alarm reuses it.
 
-When the acquisition fails, `fetch` answers 503 with `Retry-After: 1`, and the next fetch or alarm acquires again. The host closes the scope of the failed acquisition first. When the acquisition fails during an alarm, the alarm Promise rejects, so the platform retries the alarm.
+When the acquisition fails, the host writes an `ERROR` log with the cause at most once a minute for each distinct cause (with skipped attempts counted in the `repeats` annotation), closes the scope of the failed acquisition, and answers `fetch` with 503 and `Retry-After: 1`. The next fetch or alarm acquires again. When the acquisition fails during an alarm, the alarm Promise rejects, so the platform retries the alarm.
 
-The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, PATCH, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object answers 500 with the protocol security headers.
+The host reconciles the wakeup due times after the acquisition, and after every PUT, POST, PATCH, and DELETE request, rejected requests included. It also reconciles after a request that calls `Wakeups.touch`. When a route dies, the object writes an `ERROR` log with the cause and answers 500 (`Internal server error`, without the defect) with the protocol security headers.
 
 ### `Cloudflare.ObjectConfiguration`
 
@@ -166,7 +166,7 @@ same<LiveConfiguration, Cloudflare.LiveConfiguration>(true);
 
 `Cloudflare.LiveConfiguration` turns on live sockets for an object class. `true` uses the default options. Constructing an instance of the class throws a `RangeError` when an option is out of range.
 
-With `live` set, `fetch` takes a `GET` with `Upgrade: websocket` and `live=websocket` to a stream under `prefix`. It reads the stream through the object's routes, as a catch-up `GET` at the same URL. When that read does not answer 200, the upgrade gets the read's answer. A missing `offset` gets 400. Otherwise the object answers 101, sends the catch-up frames, and keeps the socket's offset in the socket attachment.
+With `live` set, `fetch` takes a `GET` with `Upgrade: websocket` and `live=websocket` to a stream under `prefix`. It reads the stream through the object's routes, as a catch-up `GET` at the same URL. When that read does not answer 200, the upgrade gets the read's answer. A missing `offset` gets 400. If the stream ID taken from the upgrade URL under `prefix` does not name a stream the object stores, the object refuses the upgrade with 426 and logs an error naming the prefix and stream ID. Otherwise the object answers 101, sends the catch-up frames, and keeps the socket's offset in the socket attachment.
 
 At the end of each fetch and alarm turn, the object pushes the stream ids that the event committed. The push reads each stream from each distinct socket offset and sends the frames to every socket at that offset. Every other request goes to the routes as before.
 
@@ -880,7 +880,7 @@ same<typeof Host.AlarmSlot, typeof Cloudflare.AlarmSlot>(true);
 ```
 
 - `acquireObject(layer, compile, wakeups)` returns an Effect that, once per object, builds `layer`, starts the wakeup scheduler with the built-in expiry wakeup first and then `wakeups`, and runs `compile` with the object context and the alarm handler. The first success is cached for the life of the scope. A failed attempt logs its cause, closes its own scope, and is not cached, so the next call tries again. Answer a failed attempt with `unavailable()` or a rejected alarm.
-- `providedApp(app, context)` provides the object context to every request of `app` and adds the object middleware. The middleware reconciles the alarm after a `PUT`, `POST` or `DELETE` request, and after a request that called `Wakeups.touch`. It logs a route defect and answers `500` without the defect.
+- `providedApp(app, context)` provides the object context to every request of `app` and adds the object middleware. The middleware reconciles the alarm after a `PUT`, `POST`, `PATCH`, or `DELETE` request, and after a request that called `Wakeups.touch`. It logs a route defect and answers `500` without the defect.
 - `unavailable()` answers `503` with `retry-after: 1` and the security headers.
 - `withLinks(own, links)` gives the link clients' services to `own` at build time and to the object at run time. An `own` Layer that also provides a linked stream fails with `StorageFault`, because its rows would go to a local stream that no client reads.
 - `isReserved(pathname)` is `true` for a path whose first segment starts with `__`. `Cloudflare.router` forwards no such path to an object.

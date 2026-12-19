@@ -55,9 +55,9 @@ export const watchNotes = (notebook: string) =>
 ```
 
 - **Arguments:** Arguments matching an input State template's parameter names address that stream; JSON-valued arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
-- **`engine.watch(query, args)`** — `entry` and its `results` as one stream. It emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`; an offset is `"-1"` until the replica has read its stream) once all input streams catch up, holds the entry for the stream's scope, and fails with the errors of `entry` and `results`.
-- **`engine.entry(query, args)`** — acquires a shared `EntryHandle` with `key`, `results` and `current` (`Effect<Option<Result>>`) in the caller's scope. Closing the scope releases the entry, once. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`: `InvalidStreamParams` when an argument cannot form a stream id, such as `{ notebook: "a/b" }`, and `SyncClosed` after the engine closed. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
-- **`results`** — emits the current result first, if there is one, then each new result. It fails with `Sync.ResultError`: `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, and `SyncClosed` when the engine closes. See [Errors](#errors).
+- **`engine.watch(query, args)`:** `entry` and its `results` as one stream. It emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`, with an offset of `"-1"` until the replica has read its stream) once all input streams catch up, holds the entry for the stream's scope, and fails with the errors of `entry` and `results`.
+- **`engine.entry(query, args)`:** Acquires a shared `EntryHandle` with `key`, `results` and `current` (`Effect<Option<Result>>`) in the caller's scope. Closing the scope releases the entry, once. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`: `InvalidStreamParams` when an argument cannot form a stream id, such as `{ notebook: "a/b" }`, and `SyncClosed` after the engine closed. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
+- **`results`:** Emits the current result first, if there is one, then each new result. It fails with `Sync.ResultError`: `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, and `SyncClosed` when the engine closes. See [Errors](#errors).
 
 ### Hold an entry outside Effect
 
@@ -262,7 +262,7 @@ A mutation that writes to a closed stream settles by the same rule: after its an
 
 ### Snapshots and resets
 
-When a batch of a stream contains a [`reset` or completes a snapshot](/docs/streams/durable-state#control-messages), the engine drops the optimistic writes of every pending mutation that read or wrote that stream. It drops all of a mutation's writes, also those on other streams, and queries on each of those streams update in the same transition. A `snapshot-start` alone drops nothing.
+When a batch of a stream contains a [`reset` or completes a snapshot](/docs/streams/durable-state#control-messages), the engine drops the optimistic writes of every pending mutation that read or wrote that stream. It drops all of a mutation's writes, including those on other streams, and queries on each of those streams update in the same transition. A `snapshot-start` alone drops nothing.
 
 | State of the mutation                  | Rows                 | Result of `mutate`                                   |
 | -------------------------------------- | -------------------- | ---------------------------------------------------- |

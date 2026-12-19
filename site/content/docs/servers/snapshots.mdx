@@ -3,7 +3,7 @@ title: Start from a snapshot
 description: Answer a remote read from the start of a State stream with its current rows in one response, from a StateTable.
 ---
 
-A new reader of a [Durable State stream](/docs/streams/durable-state) reads the whole history, also when most of its rows were written many times. With a snapshot source, `Http.routes` answers that first read with the current rows in one response, and the reader then follows the stream from there. Storage does not change, and every message stays in the stream.
+A new reader of a [Durable State stream](/docs/streams/durable-state) reads the whole history, even when most of its rows were written many times. With a snapshot source, `Http.routes` answers that first read with the current rows in one response, and the reader then follows the stream from there. Storage does not change, and every message stays in the stream.
 
 This needs a [`StateTable`](/docs/projections/state-table) of the stream on the server, and one option on the client.
 

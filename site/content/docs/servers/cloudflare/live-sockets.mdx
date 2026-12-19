@@ -62,7 +62,7 @@ const remote = RemoteStreams.layer(shop, {
 
 - On `1000` after a `control` frame with `streamClosed`, it returns the closed batch.
 - On `4404` and `4410`, it fails the read with `StreamNotFound` and `StreamGone`.
-- On `4100`, it reads plain HTTP pages until one is up to date, then opens a new socket.
+- On `4100`, it reads plain HTTP pages until one is up to date (or fails with `OffsetGone` when behind a trim or compact), then opens a new socket.
 - On `4400`, it fails the read with a `TransportFault` that is not retryable.
 - On any other close, it fails the read with a retryable `TransportFault`. `follow` reconnects from its offset.
 
@@ -128,16 +128,16 @@ When a stream closes, the final `control` frame sets `"streamClosed": true` (omi
 
 ## Handle a close
 
-| Close code            | Meaning                                                   | Client action                                                     |
-| --------------------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
-| `1000`                | Stream closed after a `control` frame with `streamClosed` | Stop                                                              |
-| `1011`                | Internal server error                                     | Reconnect with backoff                                            |
-| `1012`                | Object restarted or socket state could not be read        | Reconnect immediately with jitter                                 |
-| `4100`                | Reader exceeded the catch-up or push byte cap             | Catch up over HTTP from the last `control` offset, then reconnect |
-| `4400`                | Client sent a message other than `"ping"`                 | Stop and fix the client                                           |
-| `4404`                | Stream was removed or expired                             | Stop, as for HTTP 404                                             |
-| `4410`                | Stream was soft-deleted while referenced by forks         | Stop, as for HTTP 410                                             |
-| Other code or no code | Network interruption or deploy                            | Reconnect with backoff and jitter                                 |
+| Close code            | Meaning                                                                                                         | Client action                                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `1000`                | Stream closed after a `control` frame with `streamClosed`                                                       | Stop                                                                                                                                     |
+| `1011`                | Internal server error                                                                                           | Reconnect with backoff                                                                                                                   |
+| `1012`                | Object restarted or socket state could not be read                                                              | Reconnect immediately with jitter                                                                                                        |
+| `4100`                | Reader exceeded the catch-up or push byte cap, or a trim or compact removed messages the socket did not receive | Catch up over HTTP from the last `control` offset (which returns `410` with `stream-earliest-offset` when behind a trim), then reconnect |
+| `4400`                | Client sent a message other than `"ping"`                                                                       | Stop and fix the client                                                                                                                  |
+| `4404`                | Stream was removed or expired                                                                                   | Stop, as for HTTP 404                                                                                                                    |
+| `4410`                | Stream was soft-deleted while referenced by forks                                                               | Stop, as for HTTP 410                                                                                                                    |
+| Other code or no code | Network interruption or deploy                                                                                  | Reconnect with backoff and jitter                                                                                                        |
 
 ## Limits
 
@@ -165,5 +165,5 @@ Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`
 
 - [Run on Cloudflare](/docs/servers/cloudflare): Configure Worker routing, placement, and Durable Object lifecycle.
 - [Schedule work with alarms](/docs/servers/cloudflare/alarms): Run background work and projections that push commits to connected sockets.
-- [Protocol extensions](/docs/servers/http#extensions): Review all three Streamsy extensions to Durable Streams HTTP.
+- [Protocol extensions](/docs/servers/http#extensions): Review the Streamsy extensions to Durable Streams HTTP.
 - [`Cloudflare` reference](/docs/reference/cloudflare#live-sockets): Exact types for `LiveConfiguration` and `LiveSocketOptions`.
