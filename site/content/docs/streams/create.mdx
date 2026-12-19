@@ -33,12 +33,12 @@ const ensure = Effect.gen(function* () {
 
 Both results return `offset`, `contentType`, and `closed`.
 
-| Option        | Effect                                                                            |
-| ------------- | --------------------------------------------------------------------------------- |
-| `ttlSeconds`  | Idle lifetime in seconds, restarted on every append and read                      |
-| `expiresAt`   | Fixed expiry timestamp as an ISO date string, such as `2026-11-01T00:00:00Z`      |
-| `closed`      | `true` creates the stream already closed (every append fails with `StreamClosed`) |
-| `initialData` | Raw bytes of the first messages, written atomically with creation                 |
+| Option        | Effect                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `ttlSeconds`  | Idle lifetime in seconds, restarted on every append and read (unless the read passes `touch: false`) |
+| `expiresAt`   | Fixed expiry timestamp as an ISO date string, such as `2026-11-01T00:00:00Z`                         |
+| `closed`      | `true` creates the stream already closed (every append fails with `StreamClosed`)                    |
+| `initialData` | Raw bytes of the first messages, written atomically with creation                                    |
 
 `CreateOptions` also includes `forkedFrom`, `forkOffset`, and `forkSubOffset` for low-level protocol calls. Use [`fork`](#fork) on typed handles instead.
 
@@ -53,7 +53,7 @@ On parameterized handles from `at(params)`, `create` also fails with `InvalidStr
 
 ## Expiry
 
-A stream with `ttlSeconds` expires `ttlSeconds` after creation, its last append, or its last read (`head` does not reset the TTL). A stream with `expiresAt` expires at that fixed timestamp regardless of traffic. Streams with neither option never expire.
+A stream with `ttlSeconds` expires `ttlSeconds` after creation, its last append, or its last read. `head` and reads with `touch: false` (including all projection reads) do not reset the TTL. A stream with `expiresAt` expires at that fixed timestamp regardless of traffic. Streams with neither option never expire.
 
 Set at most one of `ttlSeconds` or `expiresAt`. Setting both (even with `ttlSeconds: 0`) or passing an `expiresAt` string that `DateTime.make` cannot parse fails with `InvalidCreateRequest` before reaching storage or sending an HTTP request.
 
@@ -61,7 +61,7 @@ The protocol checks expiry lazily on every request to that ID and deletes an exp
 
 On Cloudflare Durable Objects, the object alarm sweeps expired streams at their deadline. Other hosts have no automatic sweeper, so expired streams remain on disk until accessed or until your server runs `Protocol.expireDue()` ([Run a process server](/docs/servers/process)).
 
-If a projection stops reading an expiring input, its TTL is no longer refreshed and the input can expire. When that happens, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound` (or `HistoryUnavailable` when active forks keep it soft-deleted), and a [pinned write path](/docs/projections/guarantees#guarantees) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
+Projection reads pass `touch: false`, so a projection observes an expiring input and does not keep it alive. When an expiring input runs out, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound` (or `HistoryUnavailable` when active forks keep it soft-deleted), and a [pinned write path](/docs/projections/guarantees#guarantees) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
 
 ## Fork
 

@@ -70,7 +70,7 @@ const head = await Effect.runPromise(program.pipe(Effect.provide(storage)));
 
 On the second run, `create` returns `Exists` and `append` adds a second order. With `MemoryStorage.layer`, every run starts empty.
 
-## Composing Projections, State tables, and Views
+## Composing projections, State tables, and Views
 
 Projections, `StateTable`, and `Views` run directly on the `StorageOwner` of your storage Layer, so they share its transaction and, on SQL hosts, its `SqlClient`. They pick the SQL or memory store from the owner, so no extra Layer is needed:
 

@@ -1,6 +1,6 @@
 ---
 title: Trim
-description: Remove the old messages of a JSON or bytes stream, or store messages that you choose in their place, so that a log does not grow for ever.
+description: Remove the old messages of a JSON or bytes stream, or store messages that you choose in their place, so that a log does not grow forever.
 ---
 
 A stream keeps every message that it gets. `trim` removes the messages up to an offset that you choose. `compact` does the same, and stores the messages that your `replace` function returns in their place.
@@ -151,13 +151,13 @@ Each message that `replace` gets is a `Stored` value, with an `item` and an `off
 
 ## What readers see
 
-| Reader                                  | What it gets                                                    |
-| --------------------------------------- | --------------------------------------------------------------- |
-| At `through` or later                   | Only the messages after its offset, as if there had been no cut |
-| Below the trim point                    | `OffsetGone`, with the lowest offset that can still be read     |
-| From the start, with `"-1"`             | The messages that are left, with those of `replace` first       |
-| From the tail, with `"now"`             | Only new messages                                               |
-| Part way through a new `replace` result | The rest of that result                                         |
+| Reader                                 | What it gets                                                    |
+| -------------------------------------- | --------------------------------------------------------------- |
+| At `through` or later                  | Only the messages after its offset, as if there had been no cut |
+| Below the trim point                   | `OffsetGone`, with the lowest offset that can still be read     |
+| From the start, with `"-1"`            | The messages that are left, with those of `replace` first       |
+| From the tail, with `"now"`            | Only new messages                                               |
+| Partway through a new `replace` result | The rest of that result                                         |
 
 The trim point is the first message of the `replace` result, or the offset just after the message before `through` when the result is empty. So a reader before `through` is below it. A [compact of a State stream](/docs/streams/compact#what-readers-see) sets the trim point in the same way.
 

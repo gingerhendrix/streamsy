@@ -87,6 +87,7 @@ export class ShopObject extends StreamsyObject.make<unknown, Streamsy.Host<typeo
 - **SQLite tables and limits:** `DurableObjectStorage` runs the same SQLite migrations as [SQLite](/docs/storage/sqlite#migrations) (`streamsy_state_*` and the five `streamsy_view_*` tables) with no key-length or NUL restrictions. The SQLite Views backend binds at most 100 parameters per statement to fit Cloudflare Durable Object SQLite limits.
 - **Placement with generations:** Configure `Placement.byRoute` **without** the generation parameter in the placement key so every generation of a binding stays on the same Durable Object as its checkpoint. See [Generation-addressed outputs](/docs/projections/outputs#generation-addressed-outputs) and [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 - **Transaction context:** State tables and Views write on the object's `SqlClient`, inside the owner's transaction. See [Transaction context](/docs/storage/sqlite#transaction-context).
+- **Compacting:** On Durable Objects, [compact](/docs/streams/compact#before-the-first-compact-in-production) in steps of about 100,000 messages and keep a stream under about 300,000 live rows.
 
 ## Next steps
 
