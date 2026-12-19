@@ -148,6 +148,39 @@ for (const live of ["long-poll", "sse"] as const) {
   );
 }
 
+// R2: one layer shares an SSE connection per stream. A reader with another `touch` value opens
+// its own connection, whose GET carries the flag that reader asked for. An omitted `touch`
+// counts as true, so it reuses a connection opened with `touch: true`.
+for (const [first, second, expected] of [
+  [false, undefined, ["false", null]],
+  [undefined, false, [null, "false"]],
+  [true, undefined, [null]],
+] as const) {
+  it.live(`sse: touch ${second} after touch ${first} sends touch ${second} (R2)`, () =>
+    Effect.gen(function* () {
+      const host = yield* testHost();
+
+      const remote = RemoteStreams.layerProtocol({ baseUrl: host.baseUrl, live: "sse" }).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const writer = yield* StreamsWriter;
+        const reader = yield* StreamsReader;
+        yield* writer.create(id, { contentType: "text/plain" });
+        yield* writer.append(id, { data, contentType: "text/plain" });
+
+        const page = yield* reader.readNext(id, { offset: "-1", touch: first });
+        yield* writer.append(id, { data, contentType: "text/plain" });
+        const next = yield* reader.readNext(id, { offset: page.nextOffset, touch: second });
+        expect(next.messages).toHaveLength(1);
+
+        expect(host.headers).toEqual(expected);
+      }).pipe(Effect.provideContext(yield* Layer.build(remote)));
+    }),
+  );
+}
+
 it.live("a remote read with touch false leaves the sliding TTL to run out", () =>
   Effect.gen(function* () {
     const host = yield* testHost();
