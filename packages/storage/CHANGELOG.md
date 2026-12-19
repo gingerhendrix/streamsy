@@ -1,3 +1,93 @@
+## @streamsy/storage@0.21.0
+
+### Upgrade checklist for 0.21
+
+#### Actions to take before and during an upgrade to 0.21
+
+Take these steps in order before you upgrade hosts or run your first `trim` or `compact`.
+
+- **Back up SQL databases before starting 0.21.** The first open automatically upgrades the storage schema to version 4 on SQLite (Bun, Node, Deno, and Durable Objects) and Postgres, and version 5 on MySQL, even if you never trim or compact. Older Streamsy versions refuse to open the upgraded database with a non-retryable `StorageFault` (`operation: "migration.open"`), so rolling back requires a backup. Stop older processes against the database first. See [SQL storage migrations](https://streamsy.dev/docs/reference/storage/sql-storage#sqlstoragelayer).
+- **Upgrade servers before clients that send `"-1"` for appends or forks.** A server on 0.20 or older answers `Stream-Expected-Offset: -1` and `Stream-Fork-Offset: -1` with 400. Trigger cursors also start and rescan at `"-1"`, which older versions cannot read. See [Conditional writes](https://streamsy.dev/docs/streams/write#conditional-writes) and [Fork](https://streamsy.dev/docs/streams/create#fork).
+- **Update every client before the first trim or compact.** Any client that reads a stream after a `trim` or a `compact` (including a State stream `compact`) must understand `OffsetGone` and the `stream-earliest-offset` header. A 0.20 client reports HTTP `410` as `StreamGone`, as if the stream were deleted. Update `@streamsy/sync` clients and `StateTable` hosts to 0.21 so they restart from `"-1"` automatically. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Expose `stream-earliest-offset` in browser CORS policies.** If a browser on another origin reads your streams, add `stream-earliest-offset` to `exposedHeaders` before the first trim or compact. Without it, the browser hides the header and even a 0.21 client reports a trimmed stream as deleted. See [Browsers and CORS](https://streamsy.dev/docs/servers/http#browsers-and-cors).
+- **Let triggers pass `through` before compacting their frontier stream.** A trigger keeps no rows and skips `reset`. If a trigger is behind `through` when its frontier stream is compacted, it misses deletes of removed sources and does not schedule the run that clears their outputs. See [Trigger streams](https://streamsy.dev/docs/projections/attach#trigger-streams).
+- **Stay within Durable Object compact limits.** On Cloudflare Durable Objects, compact in steps of about 100,000 messages and keep a stream under about 300,000 live rows. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Replace `ZERO_OFFSET` imports with `"-1"`.** `@streamsy/core` no longer exports `ZERO_OFFSET`. Pass `"-1"` (typed as `InputOffset`) for initial reads, first-append expectations, empty forks, and initial cursors. See [IDs and offsets](https://streamsy.dev/docs/reference/core/ids-and-offsets#inputoffset).
+
+### Trim and compact streams
+
+#### Compact a Durable State stream
+
+The handle of a `Streamsy.state` declaration gains `compact({ through })`. It removes the messages at or before `through` and stores a snapshot of the live rows at that offset in their place, so a State stream does not need to keep every historical change forever.
+
+```ts
+const { offset } = yield * workspace.head();
+const { removed } = yield * workspace.compact({ through: offset });
+```
+
+A compact sets the stream's trim point, just as a trim does. A reader behind `through` receives `OffsetGone`, and a read from `"-1"` receives the snapshot followed by newer messages, yielding the same rows as the full history. Readers at or past `through` see no disruption. A `StateTable`, its runner, and a `@streamsy/sync` replica restart from `"-1"` automatically. A projection input stops with `HistoryUnavailable` unless `onOffsetGone` restarts it.
+
+Appends can continue during a compact, and a repeated call covering the same offset removes nothing (`removed: 0`). `compact` works on every storage host. It fails with the new error `InvalidTrimRequest` when `through` is not a message offset, when a snapshot is open at `through`, or when the stream is a fork or has forks. Forking a compacted stream fails with `CreateConflict`. Over `RemoteStreams`, `compact` fails with `NotSupported`, so call it in the process that owns the storage.
+
+Keep these rules in mind before running your first compact in production (see [Compact](https://streamsy.dev/docs/streams/compact)):
+
+- Update every client to a 0.21 version that handles `OffsetGone` first, and expose `stream-earliest-offset` in browser CORS policies.
+- Let every trigger reading a frontier stream pass `through` before compacting that stream.
+- A `txid` survives only for the last write of each live row.
+- A handler that counts changes, was behind `through`, and restarts sees the snapshot rows as new upserts.
+- A SQLite file shrinks only after a `VACUUM`. On Postgres, run `ANALYZE` after a large import and before the first compact. On Durable Objects, compact in steps of about 100,000 messages and keep streams under about 300,000 live rows.
+
+#### Trim or custom-compact JSON, bytes, and custom streams
+
+Non-State stream handles (JSON, bytes, and `Streamsy.custom`) gain two methods to remove old messages: `trim({ through })` removes all messages at or before `through`, and `compact({ through, replace })` stores the messages returned by `replace` in their place.
+
+```ts
+yield * weather.trim({ through });
+
+// Keep only finished job messages.
+yield * jobs.compact({ through, replace: Stream.filter(({ item }) => item.kind === "finished") });
+```
+
+`replace` receives each old message as a `Streamsy.Stored` value carrying `item` and `offset`. Returning that `Streamsy.Stored` value copies the message byte for byte in storage, while returning `{ item }` writes a new message. `replace` can run more than once if another trim or compact commits first, so it must have no side effects. Streamsy does not define message age, so your application chooses `through`. [Trim](https://streamsy.dev/docs/streams/trim) shows a fold that tracks daily cutoffs from timestamps in messages.
+
+A reader behind the cut receives `OffsetGone` and starts again from `"-1"`. A stream that is a fork or has forks cannot be trimmed, and a trimmed stream cannot be forked. Over `RemoteStreams`, both `trim` and `compact` fail with `NotSupported`, so call them in the process that owns the storage.
+
+#### Reader, projection, `StateTable`, and transport behavior
+
+- **Projections:** Set `onOffsetGone: { weather: "restart" }` on a declaration to read that input from `"-1"` again after a trim or compact. The slice then has `from: "-1"`, and saved fold state stays. The default (`"fail"`) stops the binding with `HistoryUnavailable`. See [Inputs behind a trim](https://streamsy.dev/docs/projections/run#inputs-behind-a-trim).
+- **Pinned retries:** A projection retrying a pinned unit fails with `RangeUnreproducible` when a trim or compact removed messages of that unit. A unit starting at an offset detects this through `OffsetGone`. A unit starting at `"-1"` checks the input's trim point stored on the pin (earlier pins without it still load). An input over `RemoteStreams` carries no trim point, so the retry cannot always detect the compact. Let pending units settle before you compact their input.
+- **`StateTable` snapshots:** A `StateTable` runner unit that reads a `reset` (from a compact or appended by your application) now applies the rest of the stream in the same transaction, matching `table.sync()`. Readers transition from the old rows to the current rows in one step and never see partial snapshot rows. That transaction is longer when many messages follow the `reset`, and `table.offset()` can be ahead of the runner's checkpoint until the runner reads the same messages.
+- **Remote triggers:** A remote trigger whose trigger stream was trimmed logs a warning and reads from `"-1"` instead of stopping.
+- **HTTP caching:** Catch-up reads from the start now return `cache-control: private, no-cache` (or `public, no-cache`) instead of `max-age=60`, so caches revalidate with `etag`. Other pages keep their cache lifetimes.
+- **WebSockets:** A live socket behind a trim or compact closes with `4100`, and the client gets `OffsetGone` on its follow-up HTTP read.
+
+#### Protocol and storage adapter changes
+
+**Breaking change:** This affects only code that implements the protocol or a storage adapter directly.
+
+- A custom `Writer` must add `compact`, `trim`, and `replace`. Each can fail with `NotSupported`.
+- A custom `StorageShape` must store the optional `horizon` field on stream records, handle the new `ReplacePrefix` operation in `mutate` (checking `expectedCreatedAt` and `expectedHorizon`, and setting `horizon` to the trim point of `through`), and add the new cases to exhaustive matches on `Operation`, `OperationResult`, and `MutationRejected.reason`.
+
+See [Replace a prefix](https://streamsy.dev/docs/storage/adapter#replace-a-prefix).
+
+### Routed projection rebuilds and unlocked record listing
+
+#### Routed rebuilds no longer append to streams from an earlier run
+
+After `Projection.forget` with a bare key or `CheckpointStore.remove`, route records of a routed binding stayed live, so a rebuild could append to streams that still held rows from the old run. The first unit of a routed binding with no checkpoint now marks the binding's existing route records forgotten before the handler runs, in the same transaction. `open` then reclaims a stream only when it is empty and open, and fails with `OutputRejected` otherwise. Remove those streams or raise `generation` to rebuild.
+
+On MySQL, forgetting stale route records reads the list without a range lock and locks each existing record by key, so a first unit does not wait on neighbouring bindings or recreate a record deleted by a concurrent `Projection.retire` or `Projection.drop`.
+
+To support this, `OwnerRecordsApi.list` and `EncodedStore.list` accept an optional `{ lock: false }` (which lists without locks on MySQL), and `RouteRecords.forget` accepts `pointLocks: true`. All other listings keep their locks.
+
+### SQL and Bun storage fixes
+
+#### Client transforms, corrupt rows, and SQLite URI validation
+
+- **SQL storage ignores client name transforms and `SafeIntegers`:** Before, a SQL storage layer inherited `SqlClient` options such as `transformResultNames: String.snakeToCamel` or `SqlClient.SafeIntegers`, causing `append` and `head` to die or `CheckpointStore.compareAndSet` to lose records. Streamsy storage, `StateTable`, and Views now read and write their own tables without the client's name transforms and read their own integers as numbers, while the exposed `SqlClient` keeps your settings for application queries.
+- **Corrupt stored rows and SQLite open errors fail with `StorageFault`:** Before, corrupt rows in `streamsy_streams` or `streamsy_producers`, a cyclic fork lineage, or a `BunStorage` open `SqlError` without a SQLite error code died with an untyped defect. All of these now fail with a non-retryable `StorageFault` (with the calling operation name such as `record`, `changes`, `nextExpiry`, or `migration.open`, and the table name for corrupt rows) so `Effect.catchTag("StorageFault", ...)` catches them.
+- **`BunStorage` rejects SQLite URI filenames:** Before, passing a `file:` URI such as `file:data/shop.sqlite?cache=shared` to `BunStorage.layer` or `BunStorage.layerProtocol` created a literal `file:` directory while opening the URI as another database. Filenames starting with `file:` now fail the layer build with a non-retryable `StorageFault` (`operation: "migration.open"`) before creating any directory or file. Pass a file path or `":memory:"` instead. See [SQLite](https://streamsy.dev/docs/storage/sqlite#bun).
+
 ## @streamsy/storage@0.20.0
 
 ### Placements, object links and circuits keep their declarations readable
