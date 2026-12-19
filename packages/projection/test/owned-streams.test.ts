@@ -70,7 +70,7 @@ for (const transaction of [true, undefined] as const) {
   );
 }
 
-it.effect("a routed binding records its unrouted outputs after the stale-route forget", () =>
+it.effect("a routed binding records its unrouted outputs with its routed ones", () =>
   Effect.gen(function* () {
     const params = { workspace: "routed" };
     const store = yield* CheckpointStore;
@@ -101,22 +101,6 @@ it.effect("a routed binding records its unrouted outputs after the stale-route f
     const datedId = Dated.address({ ...params, date: "d", rev: 1 }).id;
 
     yield* seed(params.workspace);
-    yield* Projection.run(binding);
-    expect(yield* store.routes!.state(binding, "numbers", numberId)).toBe("live");
-    expect(yield* store.routes!.state(binding, "dated", datedId)).toBe("live");
-
-    // A bare key forgets the checkpoint and leaves both records live. The rebuild's first unit
-    // marks them forgotten, then records its unrouted output again. The routed stream holds
-    // the old run's rows, so the unit fails and rolls back.
-    yield* Projection.forget({ ...Projection.key(binding), writePath: binding.writePath });
-    yield* (yield* Facts).at(params).append([{ id: "b", n: 2 }]);
-    expect(yield* Projection.run(binding).pipe(Effect.flip)).toMatchObject({
-      reason: { _tag: "OutputRejected" },
-    });
-    expect(yield* store.routes!.state(binding, "numbers", numberId)).toBe("live");
-
-    // Without the old stream, the first unit lands, with the unrouted record live.
-    yield* (yield* Dated).wire.remove(datedId);
     yield* Projection.run(binding);
     expect(yield* store.routes!.state(binding, "numbers", numberId)).toBe("live");
     expect(yield* store.routes!.state(binding, "dated", datedId)).toBe("live");

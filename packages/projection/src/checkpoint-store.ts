@@ -154,14 +154,10 @@ export interface RouteRecords {
   readonly list: (
     key: ProjectionKey,
   ) => Effect.Effect<ReadonlyArray<RoutedStreamRecord>, ProjectionFault>;
-  /**
-   * Mark every route record for the key as forgotten. An absent checkpoint can tolerate
-   * unsupported listing. With `pointLocks`, the listing takes no lock; each listed record
-   * is read again by its key, which locks it, and is marked only when it still exists.
-   */
+  /** Mark every route record for the key as forgotten. An absent checkpoint can tolerate unsupported listing. */
   readonly forget: (
     key: ProjectionKey,
-    options?: { readonly ignoreUnsupportedList?: boolean; readonly pointLocks?: boolean },
+    options?: { readonly ignoreUnsupportedList?: boolean },
   ) => Effect.Effect<void, ProjectionFault>;
   readonly clear: (key: ProjectionKey) => Effect.Effect<void, ProjectionFault>;
 }
@@ -233,8 +229,8 @@ export const ownerCheckpoints = (owner: typeof StorageOwner.Service): Checkpoint
   const { records } = ownerParts(owner);
 
   const store = fromStore({
-    list: (prefix, options) =>
-      records.list(prefix, options).pipe(
+    list: (prefix) =>
+      records.list(prefix).pipe(
         Effect.mapError(
           (cause) =>
             new ProjectionFault({
@@ -317,14 +313,8 @@ export class CheckpointStore extends Context.Service<CheckpointStore, Checkpoint
 
 /** The encoded seam a checkpoint Layer builds on; both shipped Layers use it. */
 export interface EncodedStore {
-  /**
-   * A snapshot of the stored entries whose keys start with the exact prefix. With
-   * `lock: false`, a store whose listing locks rows in a transaction reads without locks.
-   */
-  readonly list?: (
-    prefix: string,
-    options?: { readonly lock?: boolean },
-  ) => Effect.Effect<EncodedEntries, ProjectionFault>;
+  /** A snapshot of the stored entries whose keys start with the exact prefix. */
+  readonly list?: (prefix: string) => Effect.Effect<EncodedEntries, ProjectionFault>;
   readonly read: (key: string) => Effect.Effect<Option.Option<string>, ProjectionFault>;
   readonly write: (key: string, value: string) => Effect.Effect<void, ProjectionFault>;
   readonly remove: (key: string) => Effect.Effect<void, ProjectionFault>;
@@ -376,13 +366,11 @@ const RouteValueJson = Schema.fromJsonString(
   Schema.Struct({ forgotten: Schema.optionalKey(Schema.Literal(true)) }),
 );
 
-const FORGOTTEN = '{"forgotten":true}';
-
 const routeSlot = (key: ProjectionKey, output: string, streamId: string) =>
   encodeKey([...routeKeyParts(key), output, streamId]);
 
 const routeRecords = (store: EncodedStore): RouteRecords => {
-  const entries = (key: ProjectionKey, options?: { readonly lock?: boolean }) => {
+  const entries = (key: ProjectionKey) => {
     const prefix = `${encodeKey(routeKeyParts(key)).slice(0, -1)},`;
 
     return store.list === undefined
@@ -394,7 +382,7 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
             }),
           }),
         )
-      : store.list(prefix, options);
+      : store.list(prefix);
   };
 
   return {
@@ -443,8 +431,7 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
         ),
       ),
     forget: (key, options) => {
-      const pointLocks = options?.pointLocks === true;
-      const listed = entries(key, pointLocks ? { lock: false } : undefined);
+      const listed = entries(key);
 
       // A store without `list` cannot have route records to forget.
       const available = !options?.ignoreUnsupportedList
@@ -453,17 +440,8 @@ const routeRecords = (store: EncodedStore): RouteRecords => {
           ? Effect.succeed([])
           : listed.pipe(Effect.catchIf(isUnlistable, () => Effect.succeed([])));
 
-      const forgetSlot = (slot: string) => store.write(slot, FORGOTTEN);
-
-      // The read locks a found record by its key. A record deleted since the listing, by a
-      // concurrent retire or drop, is skipped, so the forget does not write it back.
-      const forgetFound = (slot: string) =>
-        Effect.flatMap(store.read(slot), (found) =>
-          Option.isSome(found) ? forgetSlot(slot) : Effect.void,
-        );
-
       return Effect.flatMap(available, (rows) =>
-        Effect.forEach(rows, ([slot]) => (pointLocks ? forgetFound(slot) : forgetSlot(slot)), {
+        Effect.forEach(rows, ([slot]) => store.write(slot, '{"forgotten":true}'), {
           discard: true,
         }),
       );
