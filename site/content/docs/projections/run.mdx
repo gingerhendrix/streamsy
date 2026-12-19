@@ -169,7 +169,7 @@ A closed input without unread items still produces one final unit with `closed: 
 
 When a previously checkpointed input is removed and a head read returns `StreamNotFound` or `StreamGone`, the runner runs one final unit with `gone: true` on that slice, then forgets the binding (deleting the checkpoint and marking route records forgotten). The last `Progress` carries the final committed state and offsets. Later `Projection.saved` calls return `initial` because the record is gone.
 
-Three cases still fail with a `ProjectionFault`:
+Four cases still fail with a `ProjectionFault`:
 
 - An input that does not exist and has no checkpoint fails with `InputNotFound`, whose `stream` field names the stream to create.
 - Missing history on an input that still exists fails with `HistoryUnavailable` and keeps the checkpoint. That includes a read behind a trim, unless the input [restarts](#inputs-behind-a-trim).
@@ -180,7 +180,7 @@ Three cases still fail with a `ProjectionFault`:
 
 ## Inputs behind a trim
 
-A [trim](/docs/streams/trim) or a [compact](/docs/streams/compact), also of a State stream, can remove messages that a projection has not read yet. The `onOffsetGone` field of a declaration says what to do, for each input by name:
+A [trim](/docs/streams/trim) or a [compact](/docs/streams/compact), including of a State stream, can remove messages that a projection has not read yet. The `onOffsetGone` field of a declaration says what to do, for each input by name:
 
 ```ts
 // @filename: streams.ts

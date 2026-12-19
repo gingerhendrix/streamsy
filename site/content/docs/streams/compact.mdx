@@ -41,7 +41,7 @@ A compact sets the trim point of the stream, as a [trim](/docs/streams/trim#what
 | Reader                                                                   | What it gets                                                                                                        |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | At `through` or later                                                    | Only the messages after its offset, as if there had been no compact                                                 |
-| Part way through the snapshot                                            | The rest of the snapshot                                                                                            |
+| Partway through the snapshot                                             | The rest of the snapshot                                                                                            |
 | Before `through`, below the trim point                                   | `OffsetGone`, with the trim point as `earliest`. Read from `"-1"` to start again                                    |
 | From the start, with `"-1"`                                              | The whole snapshot, and then the messages after `through`                                                           |
 | A [`StateTable`](/docs/projections/state-table-operations) or its runner | Starts again from `"-1"` by itself                                                                                  |
@@ -58,7 +58,7 @@ Three things in the old messages do not survive:
 - **The number of changes:** A projection that was behind `through` stops by default. With `onOffsetGone: "restart"`, a handler that counts changes, and does not keep rows, sees the rows of the snapshot as new upserts. Let such a projection pass `through` before you compact.
 - **Deletes:** The snapshot holds only live rows. A reader that keeps rows drops the deleted ones at the `reset`, but a [trigger](/docs/projections/attach#trigger-streams) keeps no rows and skips the `reset`. If a trigger was behind `through`, it does not see the delete of a removed source, so it does not request the run that clears the outputs of that source. Let every trigger that reads a frontier stream pass `through` before you compact that stream.
 
-A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop part way through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). A unit that starts at an offset finds the compact through `OffsetGone`. A unit that starts at `"-1"` finds it through the trim point that the pin keeps. The limit is such a unit on an input over `RemoteStreams`, which carries no trim point: there a retry can read the snapshot in place of the old messages. Run pinned projections past `through` before you compact.
+A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop partway through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). A unit that starts at an offset finds the compact through `OffsetGone`. A unit that starts at `"-1"` finds it through the trim point that the pin keeps. The limit is such a unit on an input over `RemoteStreams`, which carries no trim point: there a retry can read the snapshot in place of the old messages. Run pinned projections past `through` before you compact.
 
 ## Before the first compact in production
 
@@ -68,6 +68,7 @@ A projection on a [pinned path](/docs/projections/guarantees#guarantees) can sto
 - **Let projections pass `through`.** A projection input that is behind the compact stops with `HistoryUnavailable` unless it restarts.
 - **SQLite files:** SQLite keeps the freed pages for later writes, so the database file does not shrink. Run `VACUUM` on the database after a large compact to shrink it. `VACUUM` rewrites the whole file and cannot run in a transaction.
 - **Postgres:** The compact finds the messages to copy through an index when the table has statistics. Run `ANALYZE` after a large import and before the first compact.
+- **Durable Objects:** Compact in steps of about 100,000 messages and keep a stream under about 300,000 live rows, so the plan and transaction stay within a Durable Object's CPU and memory limits.
 
 ## Forks
 

@@ -48,7 +48,7 @@ Each run appends another order, and `collect` returns every order written so far
 
 - The Layer creates parent directories (like `data/`) and the SQLite file automatically unless opened with `readonly` or `create: false`.
 - Building the Layer upgrades the streams schema automatically (currently version `4`). It refuses an older incompatible format or a newer schema version without modifying the file.
-- `client` accepts `SqliteClient.make` options from `@effect/sql-sqlite-bun`. Pass `filename: ":memory:"` for an in-memory SQLite database scoped to the Layer.
+- `client` accepts `SqliteClient.make` options from `@effect/sql-sqlite-bun`. Pass a file path or `filename: ":memory:"` for an in-memory SQLite database scoped to the Layer. A SQLite URI filename starting with `file:` fails the Layer build with a non-retryable `StorageFault` (`operation: "migration.open"`) before any directory or file is created.
 
 ## SQLite on Node and Deno
 

@@ -88,7 +88,7 @@ same<typeof layerProtocol, typeof RemoteStreams.layerProtocol>(true);
 
 A create HTTP 400 response without `stream-not-supported` becomes `InvalidCreateRequest` for a plain create and [`InvalidForkRequest`](/docs/reference/core/errors#invalidforkrequest) for a fork. A 400 response with `stream-not-supported` becomes `NotSupported` instead.
 
-Each request has the headers of `options.headers` and `cache-control: no-cache`. Interrupting an active call cancels its request or live response.
+Each request has the headers of `options.headers` and `cache-control: no-cache`. A `read` or `readNext` with `touch: false` sends `Stream-Touch: false` on HTTP and SSE requests (not over `live: "websocket"`). The Layer remembers each stream's content type (up to 1,024 streams, evicting the oldest) so an idle long-poll `204` response does not send an extra `HEAD`. Interrupting an active call cancels its request or live response.
 
 ## `RemoteStreams.Requirements`
 

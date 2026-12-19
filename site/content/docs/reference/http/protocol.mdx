@@ -115,7 +115,7 @@ same<Access<typeof Streamsy.Wildcard>, Http.Access<typeof Streamsy.Wildcard>>(tr
 | `append` | GET, HEAD, POST, OPTIONS              |
 | `full`   | GET, HEAD, PUT, POST, DELETE, OPTIONS |
 
-For a class with `read` or `append` access, the response to OPTIONS lists only the allowed methods in `access-control-allow-methods`.
+For a class with `read` or `append` access, the response to OPTIONS lists only the allowed methods in `access-control-allow-methods`. The preflight `access-control-allow-headers` list includes the fork headers (`Stream-Forked-From`, `Stream-Fork-Offset`, `Stream-Fork-Sub-Offset`) and `Stream-Touch`.
 
 ### `Http.SnapshotSource`
 
@@ -458,7 +458,7 @@ A long poll that starts after the drain started answers 204 at once.
 
 ## Wire protocol
 
-The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `Stream-Touch`, `stream-conflict-reason`, and `live=websocket`). For serving guides and middleware setup, read [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
+The HTTP handlers in [`Http.routes`](#httproutes) and [`HttpAdapter.app`](#httpadapterapp) implement the Durable Streams wire protocol plus Streamsy's extensions (`Stream-Expected-Offset`, `Stream-Touch`, `stream-conflict-reason`, `snapshot=materialized`, and `live=websocket`). For serving guides and middleware setup, read [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
 
 ### Create, fork, and remove
 
