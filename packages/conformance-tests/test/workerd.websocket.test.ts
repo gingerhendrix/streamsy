@@ -326,9 +326,16 @@ describe("live=websocket on the workerd Durable Object host", () => {
     expect(earliest).not.toBeNull();
     expect(await upgrade(`${path}?offset=${tail}&live=websocket`)).toBe(410);
 
-    // A new start gets a socket again.
+    // A read can continue from the earliest offset.
+    expect((await http(`${path}?offset=${earliest}`)).status).toBe(200);
+
+    // A new start gets a socket again. It reports the tail, as an HTTP read from -1 does.
+    const start = await http(`${path}?offset=-1`);
+    expect(start.status).toBe(200);
+    const next = start.headers.get("stream-next-offset");
+    expect(next).not.toBeNull();
     const again = await open(`${path}?offset=-1&live=websocket`);
-    expect(await again.ready()).toMatchObject({ streamNextOffset: earliest });
+    expect(await again.ready()).toMatchObject({ streamNextOffset: next });
     again.close();
   });
 
