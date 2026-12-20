@@ -113,7 +113,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `Input`                     | Type                         | Existential input State class boundary used in `Relation` and `View.circuit`                         |
 | `Relation`                  | Type                         | Typed relation handle returned by `View.from` and relation operators                                 |
 | `RoutedView`                | Type                         | Routed circuit view returned by `View.routed`                                                        |
-| `RelationInputs`            | Type                         | Input map returned by `View.inputs`: source id to State class and collection                         |
+| `RelationInputs`            | Type                         | Input map returned by `View.inputs`: source ID to State class and collection                         |
 | `Predicates`                | Type                         | Non-empty list of `TypedExpression<boolean>` that `where` takes and conjoins                         |
 | `TypedExpression`           | Type                         | Typed expression node with fluent comparison, boolean, numeric, sort, optional, and field operations |
 | `AnyExpression`             | Type                         | Any `TypedExpression`, whatever its value type. `select`, `groupBy` and `top` accept it              |
@@ -135,7 +135,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.localHost`          | Effect   | Acquire a fresh memory host in an Effect scope                                       |
 | `View.upsert`             | Function | Build a `LocalSeedRow` from an encoded row of a State collection                     |
 | `View.remove`             | Function | Build a delete `LocalInputChange` for a key of a State collection                    |
-| `View.describe`           | Function | Describe a circuit declaration as plain data: sources, outputs, operators and edges  |
+| `View.describe`           | Function | Describe a circuit declaration as plain data: sources, outputs, operators, and edges |
 | `View.migrate`            | Effect   | Create operator tables on a SQLite, Postgres, or MySQL storage owner                 |
 | `View.count`              | Function | Count rows in a `groupBy` group                                                      |
 | `View.sum`                | Function | Sum a numeric expression in a `groupBy` group                                        |
@@ -146,7 +146,7 @@ Install with `bun add @streamsy/views @streamsy/projection @streamsy/core effect
 | `View.fn`                 | Function | Declare a named, versioned, pure synchronous expression function                     |
 | `View.literal`            | Function | Wrap a JSON value as a `TypedExpression`                                             |
 | `View.key`                | Function | Build a composite key expression or use `View.key.asc()` to sort by the relation key |
-| `View.inputs`             | Function | The input map of a relation or routed view: source id to State class and collection  |
+| `View.inputs`             | Function | The input map of a relation or routed view: source ID to State class and collection  |
 | `View.Row`                | Type     | The row type of a relation or routed view                                            |
 | `View.Any`                | Type     | Any relation or routed view, whatever its row and inputs                             |
 | `View.State`              | Type     | Same as root `State`                                                                 |
@@ -270,7 +270,7 @@ declare function circuitOutputs<
 }): CircuitDeclaration<C, V, O, HE, HR, Projection.FrontierServices<W>>;
 ```
 
-Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit. `View.circuit` writes one output State, and `views` holds one view for each of its collections. `View.circuitOutputs` writes several: `outputs` names each output, and `views` holds one group of views for each name.
+Compiles the declared views and returns a [`Declaration`](/docs/reference/projection/declarations#declaration) backed by `Projection.process` and a transactional cleanup commit. `View.circuit` writes one output State, and `views` holds one view for each of its collections. `View.circuitOutputs` writes several outputs, where `outputs` names each output and `views` holds one group of views for each name.
 
 Omit `params` for a circuit without params. Its declaration then has `singleton`, the cached `CircuitBinding`, in place of `at(params)` and `resolve(params)`.
 
@@ -278,7 +278,7 @@ Omit `params` for a circuit without params. Its declaration then has `singleton`
 
 Each function has one signature, so the compiler reports a mistake in `views` at the view's own field. The error names the mistake as a missing property, for example `Property '"view row does not fit the output collection"' is missing`, with `missing` for the fields the row lacks and `wrongType` for the fields whose type the collection does not accept. The other messages at a view are `"output State has no collection with this name"`, `"View.routed requires a routed output"`, `"a routed output needs View.routed"`, `"View.routed by must name exactly the routeBy params"`, `"route expression does not have the type of the route param"` and `"view reads a State param that params lacks or types differently"`. An empty `views` gets `"views needs a view for each output collection"`.
 
-A mistake in the params of an output is reported at `output`, or at the output's entry in `outputs`: `"params must not declare the generation or routeBy param of the output"`, or `"output State reads a param that params lacks or types differently"` for a State param that no view reads. A param that a view also reads is reported only at the view. `outputs` passed to `View.circuit` names `View.circuitOutputs` in its error.
+A mistake in the params of an output is reported at `output` or at the output's entry in `outputs` as `"params must not declare the generation or routeBy param of the output"`, or `"output State reads a param that params lacks or types differently"` for a State param that no view reads. A param that a view also reads is reported only at the view. `outputs` passed to `View.circuit` names `View.circuitOutputs` in its error.
 
 Declaration-time checks throw `PlanCheckFailed`. Its `message` has one line for each issue, and each issue has a `code`:
 
@@ -330,7 +330,7 @@ The result has no input offsets. A unit can commit between a read of the checkpo
 
 ### `View.live`
 
-`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a `LiveReaders<C, V>` declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state; two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. A routed relation, a missing param, an invalid `maxAffectedKeys` and an invalid compiled plan throw `PlanCheckFailed`.
+`View.live({ id, params?, views, maxAffectedKeys?, retry? })` compiles named relations and returns a `LiveReaders<C, V>` declaration with `open`. Call `open(params)`, or `open()` when the views have no params, to get the reader Effect. Each run of that Effect starts its own scoped reader with its own follower and view state. Two runs do not share a reader. `View.live` has no `at` or `singleton`. Pass a record of relations or a function from typed parameter expressions to that record. The declaration uses the same input parameter checks and affected-key limit as `View.circuit`. A routed relation, a missing param, an invalid `maxAffectedKeys`, and an invalid compiled plan throw `PlanCheckFailed`.
 
 | Member         | Result                                      | Behavior                                                                                                                                                                                                     |
 | -------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -350,7 +350,7 @@ The result has no input offsets. A unit can commit between a read of the checkpo
 | `LocalDefinition` | `id`                           | `string`                                           | Declaration identifier used to namespace opened circuits                                                     |
 | `LocalDefinition` | `open(host, params, { seed })` | `Effect<LocalCircuit<V>, LocalError>`              | Seeds an independent circuit from an iterable of `LocalSeedRow`. Without params: `open(host, { seed })`      |
 | `LocalCircuit`    | `seeded`                       | `readonly LocalOutputChange[]`                     | Keyed changes produced by opening the circuit                                                                |
-| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], LocalError>` | Applies an array of `LocalInputChange` and returns the output changes; fails with `ViewClosed` after `close` |
+| `LocalCircuit`    | `apply(changes)`               | `Effect<readonly LocalOutputChange[], LocalError>` | Applies an array of `LocalInputChange` and returns the output changes. Fails with `ViewClosed` after `close` |
 | `LocalCircuit`    | `rows()`                       | Read-only arrays keyed by the declared view names  | Returns each view's committed rows in encoded key order, with the row type inferred from the view            |
 | `LocalCircuit`    | `close`                        | `Effect<void, LocalError>`                         | Idempotently clears the circuit's operator state and published rows on commit                                |
 
@@ -381,7 +381,7 @@ A `LocalInputChange` contains `state`, `collection`, `kind`, and a string `key`.
 
 ### `View.localHost`
 
-`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Local calls inside it join it on the calling fiber, and a local call outside any transaction runs in its own. Writes and published rows commit together, and a failed transaction rolls them back. A local call from another fiber, or inside the transaction of another host, is a defect. Scope closure releases the host and its circuits; subsequent calls against a closed host fail with `ViewClosed`, whose `id` is the local view's id. See [Maintain local views](/docs/views/local).
+`View.localHost` is an `Effect<LocalHost, never, Scope>`. Each acquisition creates a fresh host. `host.transaction(body)` preserves the body's success, error, and service types. Local calls inside it join it on the calling fiber, and a local call outside any transaction runs in its own. Writes and published rows commit together, and a failed transaction rolls them back. A local call from another fiber, or inside the transaction of another host, is a defect. Scope closure releases the host and its circuits. Subsequent calls against a closed host fail with `ViewClosed`, whose `id` is the local view's ID. See [Maintain local views](/docs/views/local).
 
 ### `View.migrate`
 
@@ -479,7 +479,7 @@ same<OperatorInput, CircuitOperatorInput>(true);
 
 | Field        | Value                                                                                          |
 | ------------ | ---------------------------------------------------------------------------------------------- |
-| `id`         | The declaration id                                                                             |
+| `id`         | The declaration ID                                                                             |
 | `generation` | The declaration generation                                                                     |
 | `planHash`   | The hash that [`ViewPlanChanged`](#viewplanchanged) reports as `stored` and `requested`        |
 | `params`     | The circuit's param names, sorted                                                              |
@@ -493,7 +493,7 @@ The compiler adds operators of its own. The last operator of every view is a `ke
 
 The description covers the relation graph only, not all the stream traffic of a unit. It leaves out the frontier rows that `frontier` writes, to an output or to a separate frontier stream, and the input frontier collections that a unit with `frontier` forwards instead of passing to its relations. A view over such a collection still lists its operators. Two declarations that differ only in a frontier stream class in `frontier` have equal descriptions.
 
-The description holds no expressions: no predicates, projected fields, join conditions, sort terms, or `View.fn` names. A relation that several views share appears in the operators of each of those views.
+The description holds no expressions (no predicates, projected fields, join conditions, sort terms, or `View.fn` names). A relation that several views share appears in the operators of each of those views.
 
 ### Aggregates
 
@@ -637,13 +637,13 @@ type JoinAlias<Row, Alias extends string> = Alias extends keyof Row
   : Alias;
 ```
 
-- `where` takes one predicate or a non-empty list. A list conjoins into the same plan node as `a.and(b)`. Do not join predicates with `&&`: it returns its right operand, so the left predicate is lost.
+- `where` takes one predicate or a non-empty list. A list conjoins into the same plan node as `a.and(b)`. Do not join predicates with `&&`, because JavaScript `&&` returns its right operand and drops the left predicate.
 - The `as` of `join` and `leftJoin` must not name a field of the left row, because the joined value would replace that field. The type rejects it. A left row that has the alias as a field at run time, through a union row type or a cast, fails the unit with `ViewDataFault` and the reason `AliasShadowsField`.
 - The final `top` term must be `View.key.asc()`, or an ascending term on the key of a source that only `where` filters lie between. Any other final term fails with `PlanCheckFailed` (`code: "unstable-top-order"`).
 
 - `selectRow` projects the whole row from one expression that returns a JSON object. It keeps the input relation key, as `select` does. A circuit uses its output State collection's declared key when writing the row.
 - `concat` preserves all input values and prefixes each encoded relation key with its side as `["l", encodedKey]` or `["r", encodedKey]`.
-- `closure` takes `ValueExpression<T>` selectors. The package does not export `ValueExpression`: it is the value type that every `TypedExpression<T>` carries, so pass a `TypedExpression`, such as `row.parentId`, or a `View.literal`.
+- `closure` takes `ValueExpression<T>` selectors. The package does not export `ValueExpression`. It is the value type that every `TypedExpression<T>` carries, so pass a `TypedExpression` (such as `row.parentId`) or a `View.literal`.
 - `closure` follows one parent per string relation key for at most `maxDepth` edges. A missing parent row is a final ancestor. Cycles stop before an ancestor repeats or the walk returns to its starting node. Each output key contains the encoded node and ancestor keys. Pass `part` to include the path values from the row below the ancestor down to the node. If any part on an emitted path is absent, the unit fails with `ViewDataFault` and the reason `AbsentValue`. Read the path as `row.path`. The selectors accept typed expressions, including optional parent values.
 
 A relation keeps its plan expression, its inputs and its row type behind a symbol that the package does not export. Read them with these:
@@ -669,7 +669,7 @@ type Row<R extends Any> =
       : never;
 ```
 
-- `View.inputs(relation)` maps each source id to its State class and collection.
+- `View.inputs(relation)` maps each source ID to its State class and collection.
 - `View.Row<typeof relation>` is the row type. A hand-written output schema can check itself with `satisfies Schema.Schema<View.Row<typeof relation>>`.
 - `View.Any` accepts any relation or routed view, as `View.live`, `View.local` and `View.circuit` do.
 - `View.key(a, b, ...)` builds a composite key. `View.key(a, b, c).eq(View.key(x, y, z))` is a join on several fields. See [Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey).
@@ -688,7 +688,7 @@ Methods available on `TypedExpression<T>` depend on `T`:
 | Boolean       | `Exclude<T, undefined>` is `boolean`          | `and(...right)`, `or(...right)`, `not()`                                                                              |
 | Number        | `Exclude<T, undefined>` is `number`           | `add(right)`                                                                                                          |
 | Optional      | `undefined` is assignable to `T`              | `isPresent()`, `unwrap()`, `orElse(fallback)`                                                                         |
-| Object fields | `Exclude<T, undefined>` is an object          | Property access `expr.prop` for each field, propagating optionality; use `View.field` for a field named like a method |
+| Object fields | `Exclude<T, undefined>` is an object          | Property access `expr.prop` for each field, propagating optionality. Use `View.field` for a field named like a method |
 
 ## Operator storage
 
@@ -799,7 +799,7 @@ interface ViewClosed {
 same<ViewClosed, Flat<Omit<Fields<Real.ViewClosed>, "brand">>>(true);
 ```
 
-A `View.local` call on a circuit after `close`, or on a host whose scope closed. `id` is the local view's id.
+A `View.local` call on a circuit after `close`, or on a host whose scope closed. `id` is the local view's ID.
 
 ### `PlanCheckFailed`
 
@@ -848,7 +848,7 @@ interface PlanCheckFailed {
 same<PlanCheckFailed, Flat<Omit<Fields<Real.PlanCheckFailed>, "brand">>>(true);
 ```
 
-`PlanCheckFailed` is the one error that a declaration throws: `View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live` and `View.local` throw it for every mistake. It is never in the error channel of an Effect. `View.saved` dies with it, `code: "routed-output-read"`, for a `View.circuit` binding with a routed output. An issue is located as `ViewDataFault` locates a row: `output` is the circuit output route, absent for live and local views, `view` is the view name, and `operator` is the node of the view's plan, such as `top/0`, or `source`. `path` is the field within the operator, such as `orderBy`. An issue of the declaration as a whole, such as `missing-parameter`, has no `view` or `operator`, and its `path` is the field of the definition, such as `output` or `views.item`. The `message` has one line for each issue, in the form `output.view operator path: message (code)`, for example `output.top top/0 orderBy: top needs a final term that orders by the row key ascending. Use View.key.asc(), ... (unstable-top-order)`. The codes of circuit declarations are listed under [`View.circuit`](#viewcircuit-and-viewcircuitoutputs). `non-equality-join` is a join whose `on` is not an equality between a left-only and a right-only expression, and `conflicting-source` is one source id declared two ways.
+`PlanCheckFailed` is the one error that a declaration throws (`View.from`, `View.fn`, `View.circuit`, `View.circuitOutputs`, `View.live`, and `View.local` throw it for every mistake). It is never in the error channel of an Effect. `View.saved` dies with it (`code: "routed-output-read"`) for a `View.circuit` binding with a routed output. An issue is located just as `ViewDataFault` locates a row. `output` is the circuit output route (absent for live and local views), `view` is the view name, and `operator` is the node of the view's plan (such as `top/0` or `source`). `path` is the field within the operator, such as `orderBy`. An issue of the declaration as a whole, such as `missing-parameter`, has no `view` or `operator`, and its `path` is the field of the definition, such as `output` or `views.item`. The `message` has one line for each issue in the form `output.view operator path: message (code)`, for example `output.top top/0 orderBy: top needs a final term that orders by the row key ascending. Use View.key.asc(), ... (unstable-top-order)`. The codes of circuit declarations are listed under [`View.circuit`](#viewcircuit-and-viewcircuitoutputs). `non-equality-join` is a join whose `on` is not an equality between a left-only and a right-only expression, and `conflicting-source` is one source ID declared two ways.
 
 ## Types
 

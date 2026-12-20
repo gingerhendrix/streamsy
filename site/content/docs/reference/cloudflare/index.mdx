@@ -138,7 +138,7 @@ interface ObjectInstance {
 same<ObjectInstance, Cloudflare.ObjectInstance>(true);
 ```
 
-`Cloudflare.ObjectInstance` is the shape of an object: its `fetch`, `alarm`, and socket handler methods. `alarm` ignores `info`. No HTTP request can run an alarm turn.
+`Cloudflare.ObjectInstance` is the shape of an object, with its `fetch`, `alarm`, and socket handler methods. `alarm` ignores `info`. No HTTP request can run an alarm turn.
 
 The socket handlers serve [live sockets](#live-sockets). The runtime answers the client's `ping` itself, so `webSocketMessage` runs only for another message, and it closes the socket with `4400`. `webSocketClose` does nothing, because the runtime answers close frames from compatibility date `2026-04-07`. `webSocketError` logs the error.
 
@@ -168,7 +168,7 @@ same<LiveConfiguration, Cloudflare.LiveConfiguration>(true);
 
 With `live` set, `fetch` takes a `GET` with `Upgrade: websocket` and `live=websocket` to a stream under `prefix`. It reads the stream through the object's routes, as a catch-up `GET` at the same URL. When that read does not answer 200, the upgrade gets the read's answer. A missing `offset` gets 400. If the stream ID taken from the upgrade URL under `prefix` does not name a stream the object stores, the object refuses the upgrade with 426 and logs an error naming the prefix and stream ID. Otherwise the object answers 101, sends the catch-up frames, and keeps the socket's offset in the socket attachment.
 
-At the end of each fetch and alarm turn, the object pushes the stream ids that the event committed. The push reads each stream from each distinct socket offset and sends the frames to every socket at that offset. Every other request goes to the routes as before.
+At the end of each fetch and alarm turn, the object pushes the stream IDs that the event committed. The push reads each stream from each distinct socket offset and sends the frames to every socket at that offset. Every other request goes to the routes as before.
 
 A push read is an internal `GET` that carries none of the client's request headers. Do not turn on live sockets for routes whose read authorization depends on the headers of each request, such as `authorization`. The upgrade passes, then the push read is refused and the socket closes with `1011`.
 
@@ -235,7 +235,7 @@ Authenticate the caller before you pass the request to the router. The router se
 | Condition                                     | Response                       |
 | --------------------------------------------- | ------------------------------ |
 | Path starts with `/__`                        | 404, without calling an object |
-| Path has no stream id under the prefix        | 400, without calling an object |
+| Path has no stream ID under the prefix        | 400, without calling an object |
 | Placement returns an empty or non-string name | 400, without calling an object |
 | Placement throws                              | 500, without calling an object |
 
@@ -386,7 +386,7 @@ same<Wakeup<{ readonly dependency: string }>, Cloudflare.Wakeup<{ readonly depen
 same<typeof Wakeup, typeof Cloudflare.Wakeup>(true);
 ```
 
-`Cloudflare.Wakeup` is a kind of scheduled work in an object: a bounded, idempotent `run`, and a `next` that reads its due time from committed state. `Wakeup.make` runs `run` under the permit of the object for that name. The permit is not reentrant, so a `run` must not call its own `run`.
+`Cloudflare.Wakeup` describes one unit of scheduled work in an object, with a bounded, idempotent `run` and a `next` that reads its due time from committed state. `Wakeup.make` runs `run` under the permit of the object for that name. The permit is not reentrant, so a `run` must not call its own `run`.
 
 | Field       | Meaning                                                                                                        |
 | ----------- | -------------------------------------------------------------------------------------------------------------- |
@@ -427,8 +427,8 @@ same<WakeupHost, Cloudflare.WakeupHost>(true);
 
 | Field       | Meaning                                                                                             |
 | ----------- | --------------------------------------------------------------------------------------------------- |
-| `reconcile` | Recomputes the alarm from every wakeup's next deadline; it can also run inside a wakeup's `run`     |
-| `retry`     | Clears this wakeup’s backoff floor without resetting its retry schedule                             |
+| `reconcile` | Recomputes the alarm from every wakeup's next deadline. It can also run inside a wakeup's `run`     |
+| `retry`     | Clears this wakeup's backoff floor without resetting its retry schedule                             |
 | `state`     | Reads consecutive failed passes and the automatic or reconciled explicitly requested retry deadline |
 
 ### `Cloudflare.Wakeups`
@@ -632,7 +632,7 @@ same<
 same<typeof ObjectLink, typeof Cloudflare.ObjectLink>(true);
 ```
 
-`Cloudflare.ObjectLink.make` declares a link: an internal mount on the owner object, and the client that other objects use to reach it. Add `routes` to the app of the owner, and return `client(objects)` from the `links` of each caller.
+`Cloudflare.ObjectLink.make` declares a link consisting of an internal mount on the owner object and the client that other objects use to reach it. Add `routes` to the app of the owner, and return `client(objects)` from the `links` of each caller.
 
 A link keeps the `access` and `placement` it was made with, next to `group` and `prefix`, so a tool can read them from the link.
 

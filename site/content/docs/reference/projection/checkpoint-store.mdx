@@ -17,7 +17,7 @@ import type { StorageOwner, Streamsy } from "@streamsy/core";
 import type { Effect, Layer, Option } from "effect";
 ```
 
-`CheckpointStore` keeps one record for each projection key: the input offsets, the encoded state, and a pinned unit. Projections without `transaction: true` need it. See [Checkpoints and faults](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
+`CheckpointStore` keeps one record for each projection key, holding the input offsets, the encoded state, and any pinned unit. Projections without `transaction: true` need it. See [Checkpoints and faults](/docs/projections/checkpoints) and [Projection storage](/docs/storage/adapter#projection-storage).
 
 `@streamsy/projection/checkpoint` is the entry point for the author of a custom checkpoint Layer. Each export has one section on this page:
 
@@ -73,7 +73,7 @@ Every storage host provides `StorageOwner`, including `MemoryStorage.layer`. Wit
 
 Projections with `transaction: true` do not use this service. They read and write their checkpoints through the `StorageOwner`, under the same record keys as `CheckpointStore.layer`. Non-transactional projections with `CheckpointStore.layer` and `transaction: true` projections on one host keep their checkpoints in one place. Add `CheckpointStore.layer` only for projections without `transaction: true`, or code that reads `CheckpointStore`.
 
-`CheckpointStore.layerMemory` keeps its records in the process and shares no owner with the streams. While one build of the Layer lives, it works like any store: compare-and-set guards each record, a pinned unit is retried with the same range, and the producer write path deduplicates its output appends. The records do not survive the Layer. Each build starts with no records, so after a restart each projection reads its inputs from the start again and runs its handler over them again. Use it for rebuilt values, tests, and a remote host.
+`CheckpointStore.layerMemory` keeps its records in the process and shares no owner with the streams. While one build of the Layer lives, it works like any store. Compare-and-set guards each record, a pinned unit is retried with the same range, and the producer write path deduplicates its output appends. The records do not survive the Layer. Each build starts with no records, so after a restart each projection reads its inputs from the start again and runs its handler over them again. Use it for rebuilt values, tests, and a remote host.
 
 ### `CheckpointStoreApi`
 
@@ -126,19 +126,19 @@ same<CheckpointStoreApi, Checkpoint.CheckpointStoreApi>(true);
 `CheckpointStoreApi` is the service of [`CheckpointStore`](#checkpointstore). Each record has a token, which changes with each write.
 
 - `load` returns the record of `key` and its token. When no record exists, the record is `None` and the token is `"0"`. A record that does not decode fails with phase `load` and reason `InvalidRecord`. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
-- `list`, when available, returns a [`ListedBinding`](#listedbinding) for each generation and encoded params with a live checkpoint for the id, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
-- `inventory`, when available, returns every binding of the id that has a stored record, in every generation and version slot, in unspecified order. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only route records remain. A checkpoint that does not decode counts as `"live"`. `streams` holds the binding's route records. [`Projection.inventory`](/docs/reference/projection/runners#projectioninventory) and [`Projection.drop`](/docs/reference/projection/runners#projectiondrop) require it. Each entry is a [`StoredBinding`](#storedbinding). `fromStore` provides it, and without `EncodedStore.list` it fails with `UnsupportedComposition`.
+- `list`, when available, returns a [`ListedBinding`](#listedbinding) for each generation and encoded params with a live checkpoint for the ID, including entries in legacy version slots. Each pair appears once. A record that does not decode fails with phase `load` and reason `InvalidRecord`. On MySQL, a listing range that contains a legacy hashed key without its full key fails with phase `load` and reason `UnsupportedComposition`. In a MySQL transaction, `Projection.bindings` locks every record it lists until the transaction ends. See [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing).
+- `inventory`, when available, returns every binding of the ID that has a stored record, in every generation and version slot, in unspecified order. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only route records remain. A checkpoint that does not decode counts as `"live"`. `streams` holds the binding's route records. [`Projection.inventory`](/docs/reference/projection/runners#projectioninventory) and [`Projection.drop`](/docs/reference/projection/runners#projectiondrop) require it. Each entry is a [`StoredBinding`](#storedbinding). `fromStore` provides it, and without `EncodedStore.list` it fails with `UnsupportedComposition`.
 - `routes` is the optional [route inventory](#routerecords). The kernel requires it to open a routed output.
 - `compareAndSet` writes `record` when the stored token is `ifToken`, and returns the new token. When the stored token differs, it fails with phase `checkpoint` and reason `TokenConflict`. The likely cause is a second writer on the same key. A retirement tombstone fails with phase `load` and reason `RetiredGeneration`.
 - `remove` deletes a live or undecodable record of `key`. It ignores absent records and retirement tombstones.
 - `retire` is optional. It writes a tombstone for a live, absent, or undecodable record and returns `"retired"`. If the tombstone already exists, it returns `"already-retired"`.
-- `owner` is the id of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `CheckpointStore.layerMemory` leaves it out. The producer write path creates a missing output only when the output's `owner` equals it. Keep it when you wrap a store, for example by spreading the store into the wrapper.
+- `owner` is the ID of the storage owner whose records hold the checkpoints. `CheckpointStore.layer` sets it, and `CheckpointStore.layerMemory` leaves it out. The producer write path creates a missing output only when the output's `owner` equals it. Keep it when you wrap a store, for example by spreading the store into the wrapper.
 
 A storage failure fails each call with the `StorageFault` as the reason. A SQL failure becomes a `StorageFault` that keeps the retry flag of the SQL error.
 
 ### `RouteRecords`
 
-`RouteRecords` tracks the streams that a binding owns: those its routed outputs open, and its exclusively owned generation outputs, which a unit records when it creates or claims them. All six methods are required when a store provides `routes`.
+`RouteRecords` tracks the streams a binding owns, covering both the streams its routed outputs open and its exclusively owned generation outputs recorded on creation or claim. All six methods are required when a store provides `routes`.
 
 | Method                         | Behavior                                                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -170,11 +170,11 @@ interface ListedBinding {
 same<ListedBinding, Checkpoint.ListedBinding>(true);
 ```
 
-A `ListedBinding` is one entry of [`CheckpointStoreApi.list`](#checkpointstoreapi): the `generation` of a live checkpoint and the binding's encoded `params`. Only `@streamsy/projection/checkpoint` exports it. [`Projection.bindings`](/docs/reference/projection/runners#projectionbindings) decodes the params of these entries with the declaration's codecs.
+A `ListedBinding` is one entry of [`CheckpointStoreApi.list`](#checkpointstoreapi), holding the `generation` of a live checkpoint and the binding's encoded `params`. Only `@streamsy/projection/checkpoint` exports it. [`Projection.bindings`](/docs/reference/projection/runners#projectionbindings) decodes the params of these entries with the declaration's codecs.
 
 ### `StoredBinding`
 
-A `StoredBinding` is one entry of [`inventory`](#checkpointstoreapi): the binding's `generation`, its encoded `params`, its `record` state, and its route records as `streams`.
+A `StoredBinding` is one entry of [`inventory`](#checkpointstoreapi), holding the binding's `generation`, its encoded `params`, its `record` state, and its route records as `streams`.
 
 ### `fromStore`
 
@@ -257,7 +257,7 @@ declare function recordKey(key: ProjectionKey): string;
 same<typeof recordKey, typeof real>(true);
 ```
 
-`recordKey` returns the storage key of a record: a JSON array of `"streamsy.projection.v1"`, the id, the constant `"1"`, the generation as a string, and the params as JSON with sorted keys. The constant occupies the former version slot. Only `@streamsy/projection/checkpoint` exports it.
+`recordKey` returns the storage key of a record as a JSON array of `"streamsy.projection.v1"`, the ID, the constant `"1"`, the generation as a string, and the params as JSON with sorted keys. The constant occupies the former version slot. Only `@streamsy/projection/checkpoint` exports it.
 
 ```ts
 import { recordKey } from "@streamsy/projection/checkpoint";
@@ -290,7 +290,7 @@ interface Identity {
 same<Identity, Real.Identity>(true);
 ```
 
-An `Identity` is what a runner needs to find and check the record of a bound projection: the fields of a [`ProjectionKey`](#projectionkey) and the bound inputs. Every bound projection is an `Identity`. Only `@streamsy/projection` exports it.
+An `Identity` holds what a runner needs to find and check the record of a bound projection, combining the fields of a [`ProjectionKey`](#projectionkey) with the bound inputs. Every bound projection is an `Identity`. Only `@streamsy/projection` exports it.
 
 ### `Loaded`
 
@@ -311,7 +311,7 @@ same<Loaded, Real.Loaded>(true);
 same<Loaded, Checkpoint.Loaded>(true);
 ```
 
-A `Loaded` is the result of `load`: the stored record, or `None`, and its token. The token is `"0"` when no record exists.
+A `Loaded` is the result of `load`, holding the stored record (or `None`) and its token. The token is `"0"` when no record exists.
 
 ### `CheckpointRecord`
 
@@ -404,17 +404,17 @@ A `CheckpointRecord` is the stored progress of a projection key. `CheckpointReco
 
 | Field      | Meaning                                                                                                                                       |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity` | The stream id and content type of each input. A change stops the projection with reason `IdentityMismatch`                                    |
+| `identity` | The stream ID and content type of each input. A change stops the projection with reason `IdentityMismatch`                                    |
 | `inputs`   | The accepted `InputOffset` of each input (`"-1"` before the binding has read it). The next pass reads after it                                |
 | `pending`  | A pinned unit: its optional recorded `due` time, the range and item count of each input, and the sequence of each output on the producer path |
-| `wakeAt`   | Next process deadline in epoch milliseconds; absent when no timer is recorded                                                                 |
+| `wakeAt`   | Next process deadline in epoch milliseconds. Absent when no timer is recorded                                                                 |
 | `closed`   | The inputs whose close the projection has handled                                                                                             |
 | `ended`    | `true` when the final unit of a removed input committed. The next pass deletes the record                                                     |
 | `state`    | The state as JSON                                                                                                                             |
 | `adapters` | The producer epoch and the next sequence of each output on the producer path                                                                  |
 
-`horizon` of a pending range that starts at `"-1"` is the trim point that a [trim](/docs/streams/trim) or [compact](/docs/streams/compact) had left in the input, when there was one. A read from `"-1"` never fails, so a retry fails when it finds another trim point. A range that starts at an offset needs no field: its retry fails with `OffsetGone` after a trim or compact that reached it. The fault is `RangeUnreproducible`. A pin without `horizon` still loads, and it is not part of the unit key.
+`horizon` of a pending range that starts at `"-1"` is the trim point that a [trim](/docs/streams/trim) or [compact](/docs/streams/compact) had left in the input, when there was one. A read from `"-1"` never fails, so a retry fails when it finds another trim point. A range that starts at an offset needs no field, because its retry fails with `OffsetGone` after a trim or compact that reached it. The fault is `RangeUnreproducible`. A pin without `horizon` still loads, and it is not part of the unit key.
 
 `pending.quiet` holds the handler-visible slice (`from`, `nextOffset`, `upToDate`) of each input that has no range in the pinned unit, so a retry shows that input as the first attempt did. It is not part of the unit key.
 
-A change to an input name, stream id, or content type fails the next load with phase `load` and reason `IdentityMismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.
+A change to an input name, stream ID, or content type fails the next load with phase `load` and reason `IdentityMismatch`. A codec change with the same content type is not detected. Declare a new `generation` to start again.

@@ -44,7 +44,7 @@ interface StreamNotFound {
 same<StreamNotFound, Fields<Core.StreamNotFound>>(true);
 ```
 
-An operation fails with `StreamNotFound` when no stream has the id `id`.
+An operation fails with `StreamNotFound` when no stream has the ID `id`.
 
 ### `StreamGone`
 
@@ -120,7 +120,7 @@ interface AppendConflict {
 same<AppendConflict, Fields<Core.AppendConflict>>(true);
 ```
 
-An append fails with `AppendConflict` in two cases: its content type differs from the content type of the stream, or its `Stream-Seq` does not sort after the previous one. `reason` is `"content-type"` or `"sequence"`, and `message` says the same in words. A Streamsy server sends the reason in the `stream-conflict-reason` response header of the 409, which is a Streamsy extension to the protocol. The remote client reads the header into `reason`. A response without the header, or with an unknown value, gives an `AppendConflict` with no `reason`.
+An append fails with `AppendConflict` when its content type differs from the stream's content type, or when its `Stream-Seq` does not sort after the previous one. `reason` is `"content-type"` or `"sequence"`, and `message` says the same in words. A Streamsy server sends the reason in the `stream-conflict-reason` response header of the 409, which is a Streamsy extension to the protocol. The remote client reads the header into `reason`. A response without the header, or with an unknown value, gives an `AppendConflict` with no `reason`.
 
 ### `StreamBusy`
 
@@ -253,7 +253,7 @@ interface CreateConflict {
 same<CreateConflict, Fields<Core.CreateConflict>>(true);
 ```
 
-A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the id. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out. A fork of a [trimmed](/docs/streams/trim#forks) or [compacted](/docs/streams/compact#forks) stream also has no `reason`.
+A `create` or a `fork` fails with `CreateConflict` when its options do not match the stream that already has the ID. `reason` says why, and `message` describes the conflict. An HTTP response does not carry the reason, so the remote client leaves `reason` out. A fork of a [trimmed](/docs/streams/trim#forks) or [compacted](/docs/streams/compact#forks) stream also has no `reason`.
 
 ### `ForkSourceNotFound`
 
@@ -368,7 +368,7 @@ interface InvalidTrimRequest {
 same<InvalidTrimRequest, Fields<Core.InvalidTrimRequest>>(true);
 ```
 
-A `trim` or a `compact` fails with `InvalidTrimRequest` when `through` is not the offset of a message in the stream, or when the stream has a fork or is one. The `compact` of a State stream also fails with it when a snapshot is open at `through`, or when a message at or before `through` is not a State message. The `compact` of a JSON or bytes stream fails with it when a message does not decode. `message` says why. See [Trim](/docs/streams/trim#errors) and [Compact](/docs/streams/compact#errors).
+A `trim` or a `compact` fails with `InvalidTrimRequest` when `through` is not the offset of a message in the stream, or when the stream has a fork or is one. The `compact` of a State stream also fails with it when a snapshot is open at `through`, or when a message at or before `through` is not a State message. The `compact` of a JSON or byte stream fails with it when a message does not decode. `message` says why. See [Trim](/docs/streams/trim#errors) and [Compact](/docs/streams/compact#errors).
 
 ### `CreateConflictReason`
 
@@ -387,8 +387,8 @@ same<CreateConflictReason, Core.CreateConflictReason>(true);
 
 | Reason                     | Meaning                                                        |
 | -------------------------- | -------------------------------------------------------------- |
-| `config-mismatch`          | A stream with this id exists with another configuration        |
-| `soft-deleted`             | The id belongs to a deleted stream                             |
+| `config-mismatch`          | A stream with this ID exists with another configuration        |
+| `soft-deleted`             | The ID belongs to a deleted stream                             |
 | `fork-content-type`        | The fork asked for a content type that differs from the source |
 | `fork-source-soft-deleted` | The source of the fork was deleted                             |
 

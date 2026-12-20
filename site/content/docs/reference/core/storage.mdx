@@ -48,7 +48,7 @@ same<typeof StorageOwner, typeof Core.StorageOwner>(true);
 same<StorageOwner, Core.StorageOwner>(true);
 ```
 
-`StorageOwner` is the service key of a storage owner, and its service is a [`StorageOwnerApi`](#storageownerapi). It carries the owner's identity, its transaction, and its commits. Every Streamsy storage host Layer provides it, including `MemoryStorage.layer`. The protocol Layer, projections, state tables, views, and `CheckpointStore.layer` need it. `RemoteStreams.layer` does not provide it.
+`StorageOwner` is the service key of a storage owner, and its service is a [`StorageOwnerApi`](#storageownerapi). It carries the owner's identity, its transaction, and its commits. Every Streamsy storage host Layer provides it, including `MemoryStorage.layer`. The protocol Layer, projections, State tables, Views, and `CheckpointStore.layer` need it. `RemoteStreams.layer` does not provide it.
 
 ### `StorageOwnerApi`
 
@@ -82,7 +82,7 @@ same<StorageOwnerApi, Core.StorageOwnerApi>(true);
 | `id`                    | Identifies the owner. A stream service bound to the owner has the same value in `owner`   |
 | `capabilities`          | Says what the adapter can do. See [`StorageCapabilities`](#storagecapabilities)           |
 | `withTransaction(body)` | Runs `body` in the transaction of the owner                                               |
-| `committed`             | Subscribes to the stream ids of each later local commit, as `StorageShape.committed` does |
+| `committed`             | Subscribes to the stream IDs of each later local commit, as `StorageShape.committed` does |
 
 `withTransaction` runs `body` in the transaction of the storage owner. Same-owner stream writes commit together. On SQL hosts they commit with application SQL on that owner's client. A failure that escapes `body` rolls back that transaction.
 
@@ -113,7 +113,7 @@ type OwnerId = Brand.Branded<string, "@streamsy/core/OwnerId">;
 same<OwnerId, Core.OwnerId>(true);
 ```
 
-`OwnerId` is the identity of one storage owner. A stream service bound to the owner has the same value in its `owner` field, so `stream.owner === owner.id` tests ownership. Each build of a host Layer is a new owner with a new id. A stream service bound over remote wires has a fresh `remote:` id for each build.
+`OwnerId` is the identity of one storage owner. A stream service bound to the owner has the same value in its `owner` field, so `stream.owner === owner.id` tests ownership. Each build of a host Layer is a new owner with a new ID. A stream service bound over remote wires has a fresh `remote:` ID for each build.
 
 ### `StorageShape`
 
@@ -166,22 +166,22 @@ interface StorageShape {
 same<StorageShape, Core.StorageShape>(true);
 ```
 
-`StorageShape` is the contract that a storage adapter implements. It is not a service: the adapter builds its `StorageOwner` from it. A read returns new values, so a caller cannot change the store through a returned object.
+`StorageShape` is the contract that a storage adapter implements. It is not a service. The adapter builds its `StorageOwner` from it. A read returns new values, so a caller cannot change the store through a returned object.
 
 | Member                     | Does                                                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `capabilities`             | Says what the adapter can do. See [`StorageCapabilities`](#storagecapabilities)                       |
-| `record(id)`               | Returns the record of the stream, or `None` when no stream has the id                                 |
+| `record(id)`               | Returns the record of the stream, or `None` when no stream has the ID                                 |
 | `messages(id, window)`     | Returns the messages of the stream in `window`, in offset order                                       |
 | `producer(id, producerId)` | Returns the last producer state that the stream accepted for `producerId`, or `None`                  |
 | `mutate(mutation)`         | Applies every operation of `mutation` in one transaction, or none of them                             |
 | `changes(id)`              | Emits a `ChangeSnapshot` of the stream when it changes. A snapshot with no change is valid            |
-| `committed`                | Subscribes to the stream ids of each later local commit                                               |
+| `committed`                | Subscribes to the stream IDs of each later local commit                                               |
 | `nextExpiry`               | Returns the earliest expiry deadline, with its stream, or `None` when the adapter has no expiry index |
 
 `mutate` fails with `MutationRejected` when a precondition of an operation does not hold, and it then writes nothing. `mutate` dies when a mutation has two operations on the same stream. When `capabilities.atomicScope` is `stream`, it also dies for a mutation with more than one stream.
 
-`committed` creates the subscription before it returns, so the subscription receives each commit after that point. Each item holds the ids that a commit created, appended to, or deleted, and it arrives after that commit. A `ReplacePrefix` publishes nothing, because it does not move the tail. A rolled-back mutation publishes nothing. The subscription has no replay and shows only commits in this process, not commits by another process on the same database. The subscription ends when its scope closes.
+`committed` creates the subscription before it returns, so the subscription receives each commit after that point. Each item holds the IDs that a commit created, appended to, or deleted, and it arrives after that commit. A `ReplacePrefix` publishes nothing, because it does not move the tail. A rolled-back mutation publishes nothing. The subscription has no replay and shows only commits in this process, not commits by another process on the same database. The subscription ends when its scope closes.
 
 An item has no order against the projection runs that [`Projection.attach`](/docs/projections/attach) starts. The commit is visible to readers before its item is published, and each subscriber takes items on its own fiber, so a run can read the commit and finish before another subscriber receives the item for that commit. To learn whether a projection has processed a commit, use `Projection.lag` or `Projection.caughtUp`, not the arrival of an item.
 
@@ -202,7 +202,7 @@ interface StorageCapabilities {
 same<StorageCapabilities, Core.StorageCapabilities>(true);
 ```
 
-`StorageCapabilities` holds the four features that an adapter declares. The value `StorageCapabilities` is the `Schema` of the type.
+`StorageCapabilities` holds the four capabilities that an adapter declares. The value `StorageCapabilities` is the `Schema` of the type.
 
 | Field         | Values                                                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -226,7 +226,7 @@ type Mutation = { readonly operations: readonly [Operation, ...Operation[]] };
 same<Mutation, Core.Mutation>(true);
 ```
 
-`Mutation` is the argument of `StorageShape.mutate`: a non-empty, ordered list of operations that commit together. The adapter checks the preconditions of every operation before it writes. On the first failed check, it writes nothing and fails with `MutationRejected`, where `index` is the position of that operation.
+`Mutation` is the argument of `StorageShape.mutate`, holding a non-empty, ordered list of operations that commit together. The adapter checks the preconditions of every operation before it writes. On the first failed check, it writes nothing and fails with `MutationRejected`, where `index` is the position of that operation.
 
 ### `Operation`
 
@@ -287,7 +287,7 @@ same<Operation, Core.Operation>(true);
 - `Delete` removes the stream. On a `chain` adapter, a stream with live forks becomes soft-deleted instead. With the `reason` `expiry`, it fails with `expiry-mismatch` unless `expectedExpiresAtMs` equals the stored deadline.
 - `ReplacePrefix` removes the messages at or below `through` and stores `head` in their place. [`compact`](/docs/streams/compact) and [`trim`](/docs/streams/trim) use it. It sets the `horizon` of the record to the trim point of `through`, for a compact as for a trim. `Copy` copies a stored message byte for byte, and `Write` stores new bytes. See [Replace a prefix](/docs/storage/adapter#replace-a-prefix).
 
-An `Append`, a `Delete`, or a `ReplacePrefix` fails with `not-found` when no stream has the id, and with `gone` when the stream is soft-deleted.
+An `Append`, a `Delete`, or a `ReplacePrefix` fails with `not-found` when no stream has the ID, and with `gone` when the stream is soft-deleted.
 
 ### `HeadMessage`
 
@@ -401,7 +401,7 @@ same<MutationRejected, Fields<Core.MutationRejected>>(true);
 | `offset`           | The tail is not `expectedOffset`                                                                                 |
 | `closed`           | `closed` on the stream is not `expectedClosed`                                                                   |
 | `producer`         | The stored producer state is not `producer.expected`                                                             |
-| `exists`           | A `Create` found a stream with the id                                                                            |
+| `exists`           | A `Create` found a stream with the ID                                                                            |
 | `not-found`        | An `Append` or a `Delete` named a missing stream                                                                 |
 | `gone`             | An `Append` or a `Delete` named a soft-deleted stream                                                            |
 | `fork-source-gone` | A `Create` named a fork source that it cannot use                                                                |

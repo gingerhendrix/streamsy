@@ -17,7 +17,7 @@ import {
 import type { PostgresCdcError } from "@streamsy/postgres-cdc";
 ```
 
-Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has two entry points: `.`, and [`./cloudflare`](#streamsypostgres-cdccloudflare) for a Durable Object host. It needs Postgres 15 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
+Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effect`. The package has two entry points, `.` and [`./cloudflare`](#streamsypostgres-cdccloudflare) (for a Durable Object host). It needs Postgres 15 or later and is tested on Postgres 17 and Bun. For the guides, see [Postgres CDC](/docs/postgres-cdc).
 
 ## Root exports
 
@@ -31,7 +31,7 @@ Install with `bun add @streamsy/postgres-cdc @streamsy/core @effect/sql-pg effec
 | `UnchangedToast`      | Class (`Schema.TaggedError`) | An update left out a TOAST value that `DEFAULT` replica identity cannot supply    |
 | `TransactionTooLarge` | Class (`Schema.TaggedError`) | A transaction has more changes than `maxTransactionChanges`                       |
 | `RowDecodeFailed`     | Class (`Schema.TaggedError`) | A row value is not JSON, `map` threw, or the collection schema rejected the row   |
-| `PostgresCdcError`    | Type                         | The union of the seven classes and the core append, create and read failures      |
+| `PostgresCdcError`    | Type                         | The union of the seven classes and the core append, create, and read failures     |
 
 ## `PostgresCdc` namespace
 
@@ -66,7 +66,7 @@ declare function run<Self, C extends Collections>(
 same<typeof run, typeof PostgresCdc.run>(true);
 ```
 
-Copies the publication into `options.output`, then appends each committed transaction. Retries the failures that can pass, and fails with `PostgresCdcError` on a failure it does not retry. It never succeeds. `Collections` is the output declaration's collections, whose schemas need no services. A bad option is a defect: the effect dies with a `RangeError`. See [Retries](/docs/postgres-cdc/recovery#retries).
+Copies the publication into `options.output`, then appends each committed transaction. Retries the failures that can pass, and fails with `PostgresCdcError` on a failure it does not retry. It never succeeds. `Collections` is the output declaration's collections, whose schemas need no services. A bad option is a defect that dies with a `RangeError`. See [Retries](/docs/postgres-cdc/recovery#retries).
 
 ### `PostgresCdc.layer`
 
@@ -223,7 +223,7 @@ same<typeof template, typeof PostgresCdc.Slots.template>(true);
 same<typeof collection, keyof typeof PostgresCdc.Slots.collections>(true);
 ```
 
-The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration: `Streamsy.group(AppDb, PostgresCdc.Slots)`. The connector writes it through the bound service. See [Wire checkpoint storage](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots).
+The State declaration of the slot record stream, named `"PostgresCdc/Slots"`, with one stream for each slot at `postgres-cdc/slots/:slot` and one collection `slot`, keyed by `slot`. Add it to the host's group beside the output declaration (`Streamsy.group(AppDb, PostgresCdc.Slots)`). The connector writes it through the bound service. See [Wire checkpoint storage](/docs/postgres-cdc/run#wire-checkpoint-storage-postgrescdcslots).
 
 ### `PostgresCdc.SlotRecord`
 
@@ -271,7 +271,7 @@ declare function dropSlot(
 same<typeof dropSlot, typeof PostgresCdc.dropSlot>(true);
 ```
 
-Runs `pg_drop_replication_slot` on a new connection. `absent` when Postgres has no slot with this name. A retryable failure, such as SQLSTATE 55006 while a walsender holds the slot, is tried again every 500 ms, up to 11 times in all. It runs on any runtime that `pg` supports. Stop the connector first: Postgres does not drop an active slot.
+Runs `pg_drop_replication_slot` on a new connection. Returns `"absent"` when Postgres has no slot with this name. A retryable failure, such as SQLSTATE 55006 while a walsender holds the slot, is tried again every 500 ms, up to 11 times in all. It runs on any runtime that `pg` supports. Stop the connector first, because Postgres does not drop an active slot.
 
 ## Errors
 
@@ -318,7 +318,7 @@ same<Omit<PublicationMismatch, "message">, Flat<Omit<Fields<Real.PublicationMism
 );
 ```
 
-The publication is missing a declared table, has a table with no collection, has a row filter or a column list, does not publish insert, update, delete and truncate, or an existing slot with the configured `slot` name uses an output plugin other than `pgoutput`.
+The publication is missing a declared table, has a table with no collection, has a row filter or a column list, does not publish insert, update, delete, and truncate, or an existing slot with the configured `slot` name uses an output plugin other than `pgoutput`.
 
 ### `UnsupportedKey`
 
@@ -354,7 +354,7 @@ interface RelationChanged {
 same<Omit<RelationChanged, "message">, Flat<Omit<Fields<Real.RelationChanged>, "brand">>>(true);
 ```
 
-A relation message named an unknown relation OID, changed the table's schema or name, changed the key column's name or type, or changed replica identity incompatibly (including the `DEFAULT` replica key set or switching away from `DEFAULT`/`FULL`). The connector stops before it appends or acknowledges the change.
+A relation message named an unknown relation OID, changed the table's schema or name, changed the key column's name or type, or changed replica identity incompatibly (including the `DEFAULT` replica key set or switching away from `DEFAULT` or `FULL`). The connector stops before it appends or acknowledges the change.
 
 ### `UnchangedToast`
 
@@ -461,7 +461,7 @@ Each row in the table below is one atomic append to `options.output`. Every appe
 <generation: 6 hex>-<LSN: 16 hex>-<phase: 1>-<page: 8 hex>
 ```
 
-`generation` starts at `1` and increments on each new snapshot; `phase` is `0` for snapshots and `1` for commits.
+`generation` starts at `1` and increments on each new snapshot. `phase` is `0` for snapshots and `1` for commits.
 
 ### Change headers
 
@@ -492,7 +492,7 @@ A host for the connector in a Cloudflare Durable Object. See [Run in a Durable O
 | `CdcHost.make`         | Function         | Make the host of one connector in one object                            |
 | `CdcHost.layer`        | Function         | The host as a service, for a `StreamsyObject`'s `layer`                 |
 | `CdcHost.wakeup`       | Effect           | The watchdog of the host in context, for `wakeups: [CdcHost.wakeup]`    |
-| `CdcHost.Host`         | Type and service | `resume`, `start`, `stop`, `wakeup` and `status`                        |
+| `CdcHost.Host`         | Type and service | `resume`, `start`, `stop`, `wakeup`, and `status`                       |
 | `CdcHost.Options`      | Type             | The options of `make`                                                   |
 | `CdcHost.LayerOptions` | Type             | The options of `layer`: those of `make` without `storageLayer`          |
 | `CdcHost.HostStorage`  | Type             | The part of `DurableObjectStorage` that the host uses                   |
@@ -557,7 +557,7 @@ interface Host {
 same<Host, CdcHost.Host>(true);
 ```
 
-`CdcHost.Host` is also a `Context.Service` with the key `"@streamsy/postgres-cdc/CdcHost"`. [`CdcHost.layer`](#cdchostlayer) provides it. [What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `wakeup` is named `streamsy/postgres-cdc/<key>`. Register it with one `Wakeups` scheduler in the object: `Wakeups.make([host.wakeup])` in a hand-written class, or `wakeups: [CdcHost.wakeup]` with `CdcHost.layer` in a `StreamsyObject`. Without a scheduler, nothing arms the alarm. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
+`CdcHost.Host` is also a `Context.Service` with the key `"@streamsy/postgres-cdc/CdcHost"`. [`CdcHost.layer`](#cdchostlayer) provides it. [What the host does](/docs/postgres-cdc/durable-object#what-the-host-does) describes each member. `wakeup` is named `streamsy/postgres-cdc/<key>`. Register it with one `Wakeups` scheduler in the object, using `Wakeups.make([host.wakeup])` in a hand-written class or `wakeups: [CdcHost.wakeup]` with `CdcHost.layer` in a `StreamsyObject`. Without a scheduler, nothing arms the alarm. `Stopped` is `{ slot: "kept" | "dropped" | "absent" }`. [Read the status](/docs/postgres-cdc/durable-object#read-the-status) describes `Report`.
 
 ### `CdcHost.layer`
 
@@ -590,7 +590,7 @@ same<typeof layer, typeof CdcHost.layer>(true);
 same<typeof wakeup, typeof CdcHost.wakeup>(true);
 ```
 
-`layer` is the host as a service, for the `layer` of a `StreamsyObject`. It takes the options of `make` without `storageLayer`: it builds the connector over the output declaration and `PostgresCdc.Slots` that its own context provides. When it builds, it calls `resume`, so the connector starts when the stored flag is set. Closing its scope stops the connector. `wakeup` reads the watchdog of the host in context, for `wakeups: [CdcHost.wakeup]` on `StreamsyObject.make`.
+`layer` is the host as a service, for the `layer` of a `StreamsyObject`. It takes the options of `make` without `storageLayer`, and builds the connector over the output declaration and `PostgresCdc.Slots` that its own context provides. When it builds, it calls `resume`, so the connector starts when the stored flag is set. Closing its scope stops the connector. `wakeup` reads the watchdog of the host in context, for `wakeups: [CdcHost.wakeup]` on `StreamsyObject.make`.
 
 ### `CdcHost.HostStorage`, `CdcHost.Wakeup` and `CdcHost.WakeupHost`
 

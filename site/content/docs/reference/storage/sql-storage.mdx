@@ -16,7 +16,7 @@ import type { SqlClient } from "effect/sql";
 
 The [`BunStorage`](/docs/reference/storage/bun-storage) and [`DurableObjectStorage`](/docs/reference/storage/durable-object-storage) Layers build the client for you, and run `SqlStorage` over it. The [Storage contract](/docs/reference/core/storage) page describes the `StorageOwner` that all three provide.
 
-For concurrent projection handlers, see [Binding concurrency](/docs/reference/projection/runners#binding-concurrency) for pool sizing, transaction context and shared output locks.
+For concurrent projection handlers, see [Binding concurrency](/docs/reference/projection/runners#binding-concurrency) for pool sizing, transaction context, and shared output locks.
 
 ## Layers
 
@@ -41,7 +41,7 @@ declare function layer<const Keys extends ReadonlyArray<Streamsy.Any>, E = never
 same<typeof layer, typeof SqlStorage.layer>(true);
 ```
 
-`layer` returns a Layer that provides the stream services of `group` over the database of the client that `options.client` builds, and requires nothing. The Layer also provides the [`StorageOwner`](/docs/reference/core/storage#storageowner) of the database and the `SqlClient`. The owner carries the [internal parts](#types-with-no-exported-name) of the store, so the projection checkpoints, the pending marks of a durable attached projection, state tables, and views commit in the same transaction as the streams. Your own SQL can use the `SqlClient` and commit with a stream mutation.
+`layer` returns a Layer that provides the stream services of `group` over the database of the client that `options.client` builds, and requires nothing. The Layer also provides the [`StorageOwner`](/docs/reference/core/storage#storageowner) of the database and the `SqlClient`. The owner carries the [internal parts](#types-with-no-exported-name) of the store, so projection checkpoints, pending marks of durable attached projections, State tables, and Views commit in the same transaction as the streams. Your own SQL can use the `SqlClient` and commit with a stream mutation.
 
 `options.client` is the `make` call of a driver, such as `PgClient.make({ url })`, `MysqlClient.make(...)`, or `SqliteClient.make(...)`. The Layer builds a new `Reactivity`, runs `client` with it, and closes the client when the Layer closes. The client and the owner share that `Reactivity`, so a commit wakes the readers in the same process. The Layer fails with the error of `client`. To build a second owner on a client that you already have, pass `Effect.succeed(client)`. Each owner then has its own `Reactivity`.
 
@@ -71,7 +71,7 @@ Schema version 2 introduces `streamsy_projection_pending`. Version 3 adds `stopp
 
 Before you open a MySQL database with storage that upgrades it to version 4, stop every 0.13.0 process. Storage that supports only schema version 3 rejects the upgraded database. An older process that stays connected can delete a long pending mark without running its binding.
 
-On MySQL, version 4 adds `streamsy_owner_records.full_key` and `streamsy_projection_pending.full_params`. New writes store the original owner key and encoded pending mark params in those columns, so listing and mark reads can return the original strings. MySQL durable projection ids are limited to 255 Unicode code points.
+On MySQL, version 4 adds `streamsy_owner_records.full_key` and `streamsy_projection_pending.full_params`. New writes store the original owner key and encoded pending mark params in those columns, so listing and mark reads can return the original strings. MySQL durable projection IDs are limited to 255 Unicode code points.
 
 The last step, version 4 on SQLite and Postgres and version 5 on MySQL, adds the nullable column `streamsy_streams.horizon`. It holds the point that a [trim](/docs/streams/trim) cut the stream at. Existing streams have none, and no data changes. A release without this step cannot open the upgraded database, so update every process that uses the database. Stop the older MySQL processes before the upgrade.
 
@@ -92,8 +92,8 @@ The store follows these rules:
 
 - The store has `chain` forks, `store` atomic scope, `push` wakes, and an `indexed` expiry index. See [`StorageCapabilities`](/docs/reference/core/storage#storagecapabilities)
 - Use UTF-8 database encoding on SQLite. Owner record prefix listing uses an ordered range on the text key
-- On Postgres and MySQL, each mutation transaction first locks the rows of the streams that it writes with `SELECT ... FOR UPDATE`, in id order, so writers on several connections commit one after the other
-- A create fails with a `StorageFault` with operation `mutate.stream-id` when the stream id has more than 512 code points. An append fails with operation `mutate.producer-id` when its producer id has more than 255 code points. Every dialect applies these limits, which come from the key columns of the MySQL schema
+- On Postgres and MySQL, each mutation transaction first locks the rows of the streams that it writes with `SELECT ... FOR UPDATE`, ordered by stream ID, so writers on several connections commit one after the other
+- A create fails with a `StorageFault` with operation `mutate.stream-id` when the stream ID has more than 512 code points. An append fails with operation `mutate.producer-id` when its producer ID has more than 255 code points. Every dialect applies these limits, which come from the key columns of the MySQL schema
 - On MySQL, an owner record lookup key over 512 code points uses its first 447 code points, `#`, and the SHA-256 hex of the full key. The digest distinguishes long keys that share a prefix. A lookup key of at most 512 code points is stored as it is. SQLite and Postgres store every key as it is
 - To run your SQL and a mutation in one transaction, use [`StorageOwner.withTransaction`](/docs/reference/core/storage#storageownerapi). Inside a transaction that you open with `sql.withTransaction`, a mutation dies, and so does `withTransaction` of the owner. See [Commit with your own tables](/docs/storage/sqlite#commit-with-your-own-tables)
 
@@ -136,7 +136,7 @@ declare function layerProtocol<E = never>(
 same<typeof layerProtocol, typeof SqlStorage.layerProtocol>(true);
 ```
 
-`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQL store, with its `StorageOwner` and its `SqlClient`, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. The build, the options, and the store follow the rules of [`layer`](#sqlstoragelayer).
+`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQL store, with its `StorageOwner` and its `SqlClient`, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream ID. The build, the options, and the store follow the rules of [`layer`](#sqlstoragelayer).
 
 ## Options
 
@@ -174,7 +174,7 @@ same<Options<SqlError.SqlError>, SqlStorage.Options<SqlError.SqlError>>(true);
 | `readLimit`                | The largest number of messages in a catch-up page. See [`Protocol.ProtocolOptions`](/docs/reference/core/protocol#protocolprotocoloptions)         |
 | `longPollTimeoutMs`        | The longest wait of a long-poll read. The default is 30 s. See [`Protocol.ProtocolOptions`](/docs/reference/core/protocol#protocolprotocoloptions) |
 
-A commit in the same process wakes its readers at once. The repair pass finds the other commits: a commit from another process, and a commit that was interrupted before it woke its readers. The readers see such a commit within `repairIntervalMs`.
+A commit in the same process wakes its readers at once. The repair pass finds commits from other processes and any commit interrupted before it woke its readers. Those readers see the commit within `repairIntervalMs`.
 
 The store retries a transaction that it opened when the transaction fails with a retryable SQL error, such as a busy SQLite file, or with a retryable `StorageFault`. The migration uses the same retry policy. A mutation inside `StorageOwner.withTransaction` joins the open transaction, and the store does not retry it alone. When the `COMMIT` statement itself fails, the store does not retry, because the commit may have applied. The transaction dies with the SQL error.
 
@@ -192,7 +192,7 @@ declare const DEFAULT_REPAIR_INTERVAL_MS: 1000;
 same<typeof DEFAULT_REPAIR_INTERVAL_MS, typeof SqlStorage.DEFAULT_REPAIR_INTERVAL_MS>(true);
 ```
 
-`DEFAULT_REPAIR_INTERVAL_MS` is the default of `repairIntervalMs`: 1000 ms.
+`DEFAULT_REPAIR_INTERVAL_MS` is 1000 ms, the default of `repairIntervalMs`.
 
 ### `SqlStorage.DEFAULT_TRANSACTION_RETRY_ATTEMPTS`
 
@@ -209,7 +209,7 @@ same<
 >(true);
 ```
 
-`DEFAULT_TRANSACTION_RETRY_ATTEMPTS` is the default of `transactionRetryAttempts`: 16 attempts.
+`DEFAULT_TRANSACTION_RETRY_ATTEMPTS` is 16 attempts, the default of `transactionRetryAttempts`.
 
 ### `SqlStorage.DEFAULT_TRANSACTION_RETRY_DELAY_MS`
 
@@ -226,7 +226,7 @@ same<
 >(true);
 ```
 
-`DEFAULT_TRANSACTION_RETRY_DELAY_MS` is the default of `transactionRetryDelayMs`: 25 ms.
+`DEFAULT_TRANSACTION_RETRY_DELAY_MS` is 25 ms, the default of `transactionRetryDelayMs`.
 
 ## Types with no exported name
 
@@ -342,17 +342,17 @@ same<ProjectionMarkSummary, Internal.ProjectionMarkSummary>(true);
 `@streamsy/projection` uses each part for one job:
 
 - `OwnerRecordsApi` holds the encoded records of the projection checkpoint store, in the `streamsy_owner_records` table
-- `CommitHooksApi` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream id. The hook runs after the body and before `COMMIT`, and receives the ids that the transaction created, appended to, or deleted. Its statements join the transaction. Closing the scope of `beforeCommit` removes the hook
-- `ProjectionMarksApi` holds the pending marks of durable attached projections in the `streamsy_projection_pending` table, keyed by projection id and params. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
+- `CommitHooksApi` runs each hook that `beforeCommit` registers inside every later owned transaction that writes at least one stream ID. The hook runs after the body and before `COMMIT`, and receives the IDs that the transaction created, appended to, or deleted. Its statements join the transaction. Closing the scope of `beforeCommit` removes the hook
+- `ProjectionMarksApi` holds the pending marks of durable attached projections in the `streamsy_projection_pending` table, keyed by projection ID and params. See [`AttachOptions`](/docs/reference/projection/units#attachoptions)
 
 The store treats a hook failure as a failure of the body. The transaction rolls back, and a retryable `SqlError` from a hook replays the whole transaction, the hook included.
 
-`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
+`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`. The other mark operations fail with `StorageFault`.
 
-- `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off and stopped. Fresh rows have no wake and no failed attempts; sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
-- `mark` raises the sequence, preserving attempts, stops and failure. A sleeping row becomes due now and clears its wake; other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off; `None` stops. Both clear the wake index.
-- `clear` deletes on a matching sequence; a moved sequence keeps the row but resets attempts, due time, wake, stop and failure.
-- `sleep(projection, params, seq, wakeAt)` resets failure state and keeps a matching row with `dueAt` and `wakeAt` both set to the deadline. A moved sequence becomes fresh and due now; an absent row is inserted asleep with sequence 1. Past wake times are stored unchanged. The SQL store uses the existing `(projection, due_at)` index for both retries and sleeps.
-- `retry(projection, params?)` makes failed or stopped marks due now and clears their stop, preserving attempts, sequence and failure. It returns the number changed; a repeat before the marks run returns zero. Sleeping rows are left alone. It can select one binding by canonical params.
-- `resume(projection)` makes only stopped marks due now and clears their stop, preserving attempts, sequence and failure. It returns the number changed. Sleeping rows are left alone.
+- `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off, and stopped. Fresh rows have no wake and no failed attempts. Sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
+- `mark` raises the sequence while preserving attempts, stops, and failure. A sleeping row becomes due now and clears its wake. Other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off, and `None` stops. Both clear the wake index.
+- `clear` deletes on a matching sequence. A moved sequence keeps the row and resets attempts, due time, wake, stop, and failure.
+- `sleep(projection, params, seq, wakeAt)` resets failure state and keeps a matching row with `dueAt` and `wakeAt` both set to the deadline. A moved sequence becomes fresh and due now, and an absent row is inserted asleep with sequence 1. Past wake times are stored unchanged. The SQL store uses the existing `(projection, due_at)` index for both retries and sleeps.
+- `retry(projection, params?)` makes failed or stopped marks due now and clears their stop, preserving attempts, sequence, and failure. It returns the number changed. A repeat before the marks run returns zero. Sleeping rows are left alone. It can select one binding by canonical params.
+- `resume(projection)` makes only stopped marks due now and clears their stop, preserving attempts, sequence, and failure. It returns the number changed. Sleeping rows are left alone.
 - `failed(projection, limit)` lists at most `limit` marks with failed attempts, stopped first, then by due time and params. The old marks-level `deferred` count is `summary.retryDue + summary.backingOff + summary.stopped`.

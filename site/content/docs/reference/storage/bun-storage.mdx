@@ -82,7 +82,7 @@ declare function layerProtocol(
 same<typeof layerProtocol, typeof BunStorage.layerProtocol>(true);
 ```
 
-`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQLite file, with its `StorageOwner` and its `SqlClient`, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream id. The file and the options follow the rules of [`layer`](#bunstoragelayer).
+`layerProtocol` returns a Layer with the generic protocol reader and writer over the SQLite file, with its `StorageOwner` and its `SqlClient`, and no stream classes. [`StreamsReader`](/docs/reference/core/protocol#streamsreader) and [`StreamsWriter`](/docs/reference/core/protocol#streamswriter) read and write any stream ID. The file and the options follow the rules of [`layer`](#bunstoragelayer).
 
 ## Options
 
@@ -221,12 +221,12 @@ same<ProjectionMarkSummary, Internal.ProjectionMarkSummary>(true);
 
 The rules for these parts are those of [`SqlStorage`](/docs/reference/storage/sql-storage#types-with-no-exported-name).
 
-`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`; the other mark operations fail with `StorageFault`.
+`ProjectionMarksApi.mark` runs inside the commit hook and fails with `SqlError`. The other mark operations fail with `StorageFault`.
 
-- `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off and stopped. Fresh rows have no wake and no failed attempts; sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
-- `mark` raises the sequence, preserving attempts, stops and failure. A sleeping row becomes due now and clears its wake; other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off; `None` stops. Both clear the wake index.
-- `clear` deletes on a matching sequence; a moved sequence keeps the row but resets attempts, due time, wake, stop and failure.
-- `sleep(projection, params, seq, wakeAt)` resets failure state and keeps a matching row with `dueAt` and `wakeAt` both set to the deadline. A moved sequence becomes fresh and due now; an absent row is inserted asleep with sequence 1. Past wake times are stored unchanged. The SQL store uses the existing `(projection, due_at)` index for both retries and sleeps.
-- `retry(projection, params?)` makes failed or stopped marks due now and clears their stop, preserving attempts, sequence and failure. It returns the number changed; a repeat before the marks run returns zero. Sleeping rows are left alone. It can select one binding by canonical params.
-- `resume(projection)` makes only stopped marks due now and clears their stop, preserving attempts, sequence and failure. It returns the number changed. Sleeping rows are left alone.
+- `summary(projection, now)` returns five disjoint counts: fresh, sleeping, retry due, backing off, and stopped. Fresh rows have no wake and no failed attempts. Sleeping rows have a wake and no failure or attempts. Its earliest due time includes sleeping marks and excludes stopped marks, as do `nextDue` and `due`.
+- `mark` raises the sequence while preserving attempts, stops, and failure. A sleeping row becomes due now and clears its wake. Other rows keep their due time, so writes never shorten backoff. `fail(projection, params, { attempts, failure, dueAt })` preserves the sequence, inserts an absent mark, and records the failure with its message cut to 1,000 characters. `Some(dueAt)` backs off, and `None` stops. Both clear the wake index.
+- `clear` deletes on a matching sequence. A moved sequence keeps the row and resets attempts, due time, wake, stop, and failure.
+- `sleep(projection, params, seq, wakeAt)` resets failure state and keeps a matching row with `dueAt` and `wakeAt` both set to the deadline. A moved sequence becomes fresh and due now, and an absent row is inserted asleep with sequence 1. Past wake times are stored unchanged. The SQL store uses the existing `(projection, due_at)` index for both retries and sleeps.
+- `retry(projection, params?)` makes failed or stopped marks due now and clears their stop, preserving attempts, sequence, and failure. It returns the number changed. A repeat before the marks run returns zero. Sleeping rows are left alone. It can select one binding by canonical params.
+- `resume(projection)` makes only stopped marks due now and clears their stop, preserving attempts, sequence, and failure. It returns the number changed. Sleeping rows are left alone.
 - `failed(projection, limit)` lists at most `limit` marks with failed attempts, stopped first, then by due time and params. The old marks-level `deferred` count is `summary.retryDue + summary.backingOff + summary.stopped`.

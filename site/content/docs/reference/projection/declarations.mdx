@@ -100,9 +100,9 @@ A `Declaration` is the inert value that a constructor returns. It reads no strea
 | `singleton`    | Without params: the bound projection, one cached object                                                      |
 | `at`           | With params: the method that binds the params and returns the bound projection                               |
 | `resolve`      | With params: the same binding in an Effect that fails with `InvalidStreamParams` and never throws            |
-| `parse`        | The method that returns the params of a stream id that one of the inputs owns                                |
+| `parse`        | The method that returns the params of a stream ID that one of the inputs owns                                |
 
-`at` encodes each param with its codec, and throws a `RangeError` when a param does not encode or cannot form an input or output stream id. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). For params from a request, use `resolve`, which fails with `InvalidStreamParams` instead. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
+`at` encodes each param with its codec, and throws a `RangeError` when a param does not encode or cannot form an input or output stream ID. The `cause` of the `RangeError` is an [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams). For params from a request, use `resolve`, which fails with `InvalidStreamParams` instead. For a declaration with outputs, `at` also checks the outputs. See [`Projection.emit`](/docs/reference/projection/constructors#projectionemit).
 
 `parse` tries the stream declarations in `inputs` in order, and returns the params from the first one whose route parses `id`. An input that declares fewer params than the projection gives only its own params. `parse` skips fixed addresses, and returns `None` when no input parses `id`.
 
@@ -274,7 +274,7 @@ same<Step<number, Error, string>, Real.Step<number, Error, string>>(true);
 same<Step<number>, Real.Step<number>>(true);
 ```
 
-`Step` is the return type of the `fold`, `emit`, `mapAccum`, and `mapAccumBatch` handlers: the value, or an Effect of it. The runner runs an Effect, and uses a plain value as it is.
+`Step` is the return type of the `fold`, `emit`, `mapAccum`, and `mapAccumBatch` handlers (either the value or an Effect of it). The runner runs an Effect, and uses a plain value as it is.
 
 ### `Emits`
 
@@ -332,4 +332,4 @@ same<NonNullable<Emits<O0>["notes"]>[number], NonNullable<Real.Emits<O0>["notes"
 same<keyof Emits<O0>, keyof Real.Emits<O0>>(true);
 ```
 
-`Emits` is the object that an output handler returns: an array of items for each output name. A missing name emits nothing, and an empty array uses no producer sequence. The items of a State output are [`DurableState.Entry`](/docs/reference/core/durable-state#durablestateentry) values: changes, and State control messages such as `DurableState.reset()`. The items of a JSON output have its item type.
+`Emits` is the object that an output handler returns, holding an array of items for each output name. A missing name emits nothing, and an empty array uses no producer sequence. The items of a State output are [`DurableState.Entry`](/docs/reference/core/durable-state#durablestateentry) values (changes and State control messages such as `DurableState.reset()`). The items of a JSON output have its item type.
