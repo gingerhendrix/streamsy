@@ -3,7 +3,7 @@ title: Effect UI
 description: Render live synced queries and reconcile optimistic mutations in Effect UI with @streamsy/sync/effect-ui.
 ---
 
-`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, `Live.layer` and `Live.adapter` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
+`@streamsy/sync/effect-ui` is the primary way to use `@streamsy/sync`. It exposes `Live.Query`, `Live.Mutation`, `Live.Status`, `Live.layer`, and `Live.adapter` so Effect UI components stay in sync with [Durable State streams](/docs/streams/durable-state), apply optimistic writes instantly, and reconcile them automatically when the server confirms.
 
 ## Install
 
@@ -38,23 +38,23 @@ export class ListNotes extends Live.Query<ListNotes>()("Notes/List", {
 }) {}
 ```
 
-- **Arguments:** Any argument matching an input State template's parameter names addresses that stream; JSON-valued arguments are also available as View parameter expressions.
+- **Arguments:** Any argument matching an input State template's parameter names addresses that stream. JSON-valued arguments are also available as View parameter expressions.
 - **Single or multiple views:** Pass `view` for one relation or `views` for a record of named relations.
 - **Result shape:** Each emission contains `rows`, `pending` (whether local optimistic writes affect the collections this query reads), and `offsets` (keyed by stream ID). An offset is `"-1"` until the replica has read its stream, so compare it as an `InputOffset`, not an `Offset`.
 - **Zero-refetch updates:** When a commit arrives, the adapter pushes the new result directly into Effect UI's query cache without triggering a refetch.
 
 ### Connection and pending status (`Live.Status`)
 
-`Live.layer` automatically provides `Live.Status`, a zero-argument stream query over `engine.statusChanges`. It emits the current status, then each status that differs. A status reports `online`, each stream's offset with `caughtUp`, `online`, `closed` and `failure`, pending writes (`sending`, `sent`, `unknown`, with `startedAt`, and `sentAt` once the server answered), and the latest engine failure. `lastFailure` is a `Sync.FailureRecord`: its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed`, or a `ViewDataFault` with the query's name in `query`.
+`Live.layer` automatically provides `Live.Status`, a zero-argument stream query over `engine.statusChanges`. It emits the current status, then each status that differs. A status reports `online`, each stream's offset with `caughtUp`, `online`, `closed`, and `failure`, pending writes (`sending`, `sent`, `unknown`, with `startedAt`, and `sentAt` once the server answered), and the latest engine failure. `lastFailure` is a `Sync.FailureRecord`. Its `seq` grows with each new failure, so show a toast when `seq` changes, and its `error` is a `SyncStreamFault`, a `MutationOutcomeUnknown`, a `MutationUnconfirmed`, or a `ViewDataFault` with the query's name in `query`.
 
 ### Query errors
 
 A `Live.Query` fails with one of four classes, the union of `Sync.EntryError` and `Sync.ResultError`:
 
-- **`SyncStreamFault`** — a follower of the query's streams ended. `reason` is the core error that ended it, such as `StreamNotFound`, and `isRetryable` is true when a retry schedule ran out on a fault that can succeed later.
-- **`ViewDataFault`** — a row failed in the query's view.
-- **`InvalidStreamParams`** — an argument cannot form a stream id, such as `"a/b"`.
-- **`SyncClosed`** — the engine closed while the query was mounted.
+- **`SyncStreamFault`:** A follower of the query's streams ended. `reason` is the core error that ended it, such as `StreamNotFound`, and `isRetryable` is `true` when a retry schedule ran out on a fault that can succeed later.
+- **`ViewDataFault`:** A row failed in the query's view.
+- **`InvalidStreamParams`:** An argument cannot form a stream ID, such as `"a/b"`.
+- **`SyncClosed`:** The engine closed while the query was mounted.
 
 Each class has a `message`. The adapter compares each error by reference, because `reason` can hold host objects such as a fetch error.
 
@@ -100,8 +100,8 @@ The synchronous `optimistic` callback runs against a local overlay and may be re
 
 - Call `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`). Reads see confirmed rows, earlier pending mutations, and the current run's writes.
 - Calling `update` on a missing row is a no-op. A patch field set to `undefined` removes the field, and a patch that changes the key field to another value throws `TypeError`.
-- `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN`, `Infinity` and `""` throw `TypeError`.
-- The engine runs `optimistic` once when the Command runs. If that run throws, nothing is sent: a `tx.at` params value that cannot form a stream id fails the Command with `InvalidStreamParams`, and any other throw is a defect. A later replay that throws writes nothing and is logged once with `Effect.logError`. Neither case sets `status.lastFailure`.
+- `upsert` reads the key from the row's key field: a non-empty string or a finite number. `NaN`, `Infinity`, and `""` throw `TypeError`.
+- The engine runs `optimistic` once when the Command runs. If that run throws, nothing is sent. A `tx.at` params value that cannot form a stream ID fails the Command with `InvalidStreamParams`, and any other throw is a defect. A later replay that throws writes nothing and is logged once with `Effect.logError`. Neither case sets `status.lastFailure`.
 - When a stream that the mutation read or wrote delivers a `reset` or completes a snapshot, the engine drops all of the mutation's optimistic rows. The Command then succeeds at once if the server already accepted the write, and otherwise ends with the server's answer. See [Snapshots and resets](/docs/sync/engine#snapshots-and-resets).
 
 ### Confirm a write
@@ -110,17 +110,17 @@ Your `toLayer` handler receives `{ txid }` (use it as your write API's idempoten
 
 - **Confirmation token (`Frontier.Token`):** Recommended. Return `{ stream, offset }` (built on the server with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) and decoded with `Frontier.Token`, both from `@streamsy/core`). Works for direct State streams as well as derived streams fed by [projections](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
 - **Transaction ID (`Sync.Txid`):** Return `Sync.Txid.make({ txid })` to match incoming `headers.txid` on direct State streams or [`@streamsy/postgres-cdc`](/docs/postgres-cdc/frontiers-and-writes#confirm-a-write) outputs (does not match through a `View.circuit`). The server writes the batch with `DurableState.changes(source, entries, { txid })`, as in [Confirm with a `txid`](/docs/sync/engine#confirm-with-a-txid).
-- **Immediate (`void`):** Releases optimistic rows at once—use only when the write is already reflected on the replica.
+- **Immediate (`void`):** Releases optimistic rows at once. Use this only when the write is already reflected on the replica.
 
-The server must follow the [rules for the server](/docs/sync/engine#rules-for-the-server): one projection writes every row for a `txid` on a stream, and a write that a projection ignores reverts while the Command succeeds. A read model built by several projections uses one of the [two layouts](/docs/sync/engine#several-projections).
+The server must follow the [rules for the server](/docs/sync/engine#rules-for-the-server). One projection writes every row for a `txid` on a stream, and a write that a projection ignores reverts while the Command succeeds. A read model built by several projections uses one of the [two layouts](/docs/sync/engine#several-projections).
 
-The confirmation must arrive within `confirmTimeout` of the answer, 30 seconds by default. The limit runs on wall-clock time. If a held stream, one that holds a segment the mutation read or wrote, is offline when the limit arrives, a new limit starts when that stream is back. Set it on `Live.layer` or on one `Live.Mutation`; `Duration.infinity` waits with no limit. When the time passes, or the stream closes before the confirmation arrives, the optimistic rows revert and the Command fails with `MutationUnconfirmed`: the server accepted the write, so say "Saved. It is not visible here yet." See [Time limit](/docs/sync/engine#time-limit) and [Closed streams](/docs/sync/engine#closed-streams).
+The confirmation must arrive within `confirmTimeout` of the answer (30 seconds by default). The limit runs on wall-clock time. If a held stream (one that holds a segment the mutation read or wrote) is offline when the limit arrives, a new limit starts when that stream is back. Set `confirmTimeout` on `Live.layer` or on one `Live.Mutation`. `Duration.infinity` waits with no limit. When the time passes, or the stream closes before the confirmation arrives, the optimistic rows revert and the Command fails with `MutationUnconfirmed`. The server accepted the write, so say "Saved. It is not visible here yet." See [Time limit](/docs/sync/engine#time-limit) and [Closed streams](/docs/sync/engine#closed-streams).
 
 ### Refusals and retries
 
 - **Refusals:** Any typed error matching the mutation's `error` schema rolls back optimistic rows immediately and fails the Command without setting `status.lastFailure`. A refusal is never retried. Use `Schema.Never` if the server never refuses.
 - **Transient failures:** `retry.while` says which other errors are worth a retry. The engine retries them with the same `txid` and the next `attempt` number on `retry.schedule`, keeps the optimistic rows visible, and keeps going even if the calling Command unmounts. The default `while` is `isRetryableFault` from `@streamsy/core`, which an `HttpClientError` does not satisfy, so a mutation that posts with `HttpClient` passes `retry: { while: HttpClient.isTransientError }` as above. Retry only when your server treats `txid` as an idempotency key.
-- **Other failures:** An error that `retry.while` rejects, or the last error once the schedule runs out, becomes `MutationOutcomeUnknown`, whose `cause` is that error and `attempts` the number of attempts: the server may have applied the write, so say "Could not save. Check and try again."
+- **Other failures:** An error that `retry.while` rejects, or the last error once the schedule runs out, becomes `MutationOutcomeUnknown`, whose `cause` is that error and `attempts` is the number of attempts. The server may have applied the write, so say "Could not save. Check and try again."
 - **Scope:** Each attempt runs in its own scope, so the `send` handler may require `Scope.Scope`. A resource it acquires is released when the attempt ends.
 - **Error channel:** `Live.Mutation` automatically widens the Command error schema to the refusal schema plus the classes of `Sync.MutateError`, so `Command.match` `onFailure` receives a refusal, `MutationOutcomeUnknown`, `MutationUnconfirmed`, `SyncStreamFault`, `InvalidStreamParams`, or `SyncClosed`. Each class has a `message`.
 
@@ -286,10 +286,10 @@ export class SaveSharedNote extends Live.Mutation<SaveSharedNote>()("Notes/SaveS
 
 ## Retries, retention, and limits
 
-- **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set it for one query with `Live.Query<Self>()(name, { args, view, idleTimeToLive })`. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait: an unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.
+- **Cache retention:** Effect UI closes a query stream once `idleTimeToLive` elapses after its last watcher leaves (5 minutes by default), releasing the underlying engine entry. Set it for one query with `Live.Query<Self>()(name, { args, view, idleTimeToLive })`. Set `linger` on `Live.layer` to keep entries warm beyond that for fast remounts. `linger` is the only engine wait. An unused replica stops in the transition that closes its last entry, so a replica lives for `idleTimeToLive + linger` after its last watcher leaves.
 - **Retry schedules:** Set `retry.send`, a `{ while, schedule }` record that is the default `retry` of every mutation (`schedule` defaults to 5 exponential retries from `100 ms`), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), and `confirmTimeout` (default: 30 seconds) on `Live.layer` or `Live.layerMemory`.
-- **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `SyncStreamFault` on the query and closes the stream; the next read (remount, `get`, or `invalidate`) opens a fresh replica. A follower that dies with a defect fails the query with that defect, and the engine logs it.
-- **Limits:** Collection schemas must be JSON-identity (decoded values must equal their JSON representation—avoid transforms like `Date`). `pending` is per collection, not per row: it is true while a pending mutation writes to any collection the query reads. A query that reads a `Frontier.collection` gets no rows, because frontier rows are input to confirmation only. Replicas live in memory; SSR and hydration of `Live` queries are untested. See [Limits](/docs/sync/engine#limits).
+- **Offline and lost followers:** During follower retries, `Live.Status` reports `online: false` while existing query results remain rendered. A terminal follower error stores its `SyncStreamFault` on the query and closes the stream. The next read (remount, `get`, or `invalidate`) opens a fresh replica. A follower that dies with a defect fails the query with that defect, and the engine logs it.
+- **Limits:** Collection schemas must be JSON-identity, meaning decoded values must equal their JSON representation (avoid transforms such as `Date`). `pending` is per collection, not per row. It is `true` while a pending mutation writes to any collection the query reads. A query that reads a `Frontier.collection` gets no rows, because frontier rows are input to confirmation only. Replicas live in memory. SSR and hydration of `Live` queries are untested. See [Limits](/docs/sync/engine#limits).
 
 ## Testing
 
@@ -299,6 +299,6 @@ After appending test rows, run `yield* Sync.settled`, with `Sync` from `@streams
 
 ## Next steps
 
-- [Headless sync engine](/docs/sync/engine) — low-level engine APIs for custom framework adapters or non-Effect-UI usage.
-- [`@streamsy/sync` reference](/docs/reference/sync) — every public export of `@streamsy/sync` and `@streamsy/sync/effect-ui`.
-- [Browser sync overview](/docs/sync) — compare Effect UI with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).
+- [Headless sync engine](/docs/sync/engine): Low-level engine APIs for custom framework adapters or non-Effect-UI usage.
+- [`@streamsy/sync` reference](/docs/reference/sync): Every public export of `@streamsy/sync` and `@streamsy/sync/effect-ui`.
+- [Browser sync overview](/docs/sync): Compare Effect UI with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).

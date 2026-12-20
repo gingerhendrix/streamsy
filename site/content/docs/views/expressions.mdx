@@ -21,24 +21,24 @@ The methods available on a `TypedExpression<T>` follow the TypeScript type `T`:
 Top-level helpers on `View`:
 
 - **`View.literal(value)`:** Lifts a constant JSON value into an expression when you need to call expression methods on a literal.
-- **`View.field(expr, "name")`:** Reads a field whose name is one of the 16 method names in the table above (such as `in`, `eq`, `or` or `not`). Every other name, including `kind`, `path` and `scope`, is a field, so `row.path` reads the `path` array that `closure` emits. Reading such a field through the method by mistake, as in `row.in.gte(1)`, is a compile error whose type names `UseViewFieldToRead<"in">`.
-- **`View.key(a, b, ...)`:** Builds a composite key from `string`, `number` or `boolean` expressions. Compare two composite keys with `eq` to join on several fields, such as `View.key(a, b, c).eq(View.key(x, y, z))` ([Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey)).
+- **`View.field(expr, "name")`:** Reads a field whose name is one of the 16 method names in the table above (such as `in`, `eq`, `or`, or `not`). Every other name, including `kind`, `path`, and `scope`, is a field, so `row.path` reads the `path` array that `closure` emits. Reading such a field through the method by mistake, as in `row.in.gte(1)`, is a compile error whose type names `UseViewFieldToRead<"in">`.
+- **`View.key(a, b, ...)`:** Builds a composite key from `string`, `number`, or `boolean` expressions. Compare two composite keys with `eq` to join on several fields, such as `View.key(a, b, c).eq(View.key(x, y, z))` ([Join on several fields](/docs/views/relations#join-on-several-fields-with-viewkey)).
 - **`View.key.asc()`:** Sorts by the encoded relation key, as the final tie-breaker in `top`.
 
 See [`TypedExpression` operations](/docs/reference/views#typedexpression-operations) for full signatures.
 
 ## Optional values
 
-Optional fields—from `Schema.optionalKey` on an input schema or from a `leftJoin` alias—stay optional through nested property access (for example `row.customer.name`):
+Optional fields (from `Schema.optionalKey` on an input schema or from a `leftJoin` alias) stay optional through nested property access, such as `row.customer.name`:
 
 - **`select` omits absent fields** from the emitted JSON object automatically.
 - **`isPresent()`** returns a boolean expression testing whether the value is present (`!== undefined`).
 - **`orElse(fallback)`** substitutes a fallback value or expression when absent.
-- **`unwrap()`** asserts the value is present; if a row actually arrives with an absent value at runtime, the unit rolls back and fails with a non-retryable `ViewDataFault`.
+- **`unwrap()`** asserts the value is present. If a row arrives with an absent value at runtime, the unit rolls back and fails with a non-retryable `ViewDataFault`.
 
 ## Pure functions with `View.fn`
 
-When you need custom synchronous logic in `where`, `select`, or `selectRow`—such as string formatting, computed keys, or mapping shapes—register a named function with `View.fn(name, version, implementation)`:
+When you need custom synchronous logic in `where`, `select`, or `selectRow` (such as string formatting, computed keys, or mapping shapes), register a named function with `View.fn(name, version, implementation)`:
 
 ```ts
 // @filename: streams.ts
@@ -95,9 +95,9 @@ Rules for `View.fn`:
 
 - **Pure and deterministic:** The implementation must be synchronous, deterministic, and must never mutate its arguments.
 - **Versioned in the plan hash:** Both `name` (non-blank string) and `version` (positive integer) are hashed into the circuit plan. Bump `version` whenever the implementation changes, and raise the circuit's `generation` so existing bindings rebuild ([Lifecycle and rebuilds](/docs/views/lifecycle)).
-- **Optional arguments:** Absent optional expressions arrive as `undefined`; present values keep their exact value (including `null`). TypeScript requires the parameter to accept `undefined` unless you resolve it first with `orElse` or `unwrap`.
+- **Optional arguments:** Absent optional expressions arrive as `undefined`. Present values keep their exact value (including `null`). TypeScript requires the parameter to accept `undefined` unless you resolve it first with `orElse` or `unwrap`.
 - **Return values:** Returning `undefined` inside `select` omits that field from the output row. A `View.fn` used in `where` must return a `boolean`.
-- **Throwing:** If the implementation throws, the unit rolls back and fails with a non-retryable `ViewDataFault` whose reason is `FunctionFailed`. The reason has the function's name as `fn`, its `version`, and what it threw as `cause`; the fault has the view, operator and key of the row. An attached binding stops without a retry.
+- **Throwing:** If the implementation throws, the unit rolls back and fails with a non-retryable `ViewDataFault` whose reason is `FunctionFailed`. The reason carries the function's name as `fn`, its `version`, and the thrown value as `cause`. The fault carries the `view`, `operator`, and `key` of the row. An attached binding stops without a retry.
 
 ## Binding parameter expressions
 
@@ -143,10 +143,10 @@ export const workspaceNotes = View.circuit({
 });
 ```
 
-Parameter names are part of the circuit's plan hash, and each binding evaluates with its own decoded parameter values inside its own operator-state namespace. Remember that if a binding parameter is not present on an input stream's route template (like `workspace` above over global `AllNotes`), run the binding with `Projection.run` or `Projection.follow` rather than `Projection.attach`—see [Parameter rule for `Projection.attach`](/docs/views/declare-and-run#parameter-rule-for-projectionattach).
+Parameter names are part of the circuit's plan hash, and each binding evaluates with its own decoded parameter values inside its own operator-state namespace. If a binding parameter is not present on an input stream's route template (like `workspace` above over global `AllNotes`), run the binding with `Projection.run` or `Projection.follow` rather than `Projection.attach`. See [Parameter rule for `Projection.attach`](/docs/views/declare-and-run#parameter-rule-for-projectionattach).
 
 ## Next steps
 
-- [Build relations](/docs/views/relations) — relational operators that consume these expressions
-- [Routing and frontiers](/docs/views/routing-and-frontiers) — use expressions to route output rows with `View.routed`
-- [`@streamsy/views` reference](/docs/reference/views#typedexpression-operations) — full `TypedExpression` method signatures
+- [Build relations](/docs/views/relations): Relational operators that consume these expressions.
+- [Routing and frontiers](/docs/views/routing-and-frontiers): Use expressions to route output rows with `View.routed`.
+- [`@streamsy/views` reference](/docs/reference/views#typedexpression-operations): Full `TypedExpression` method signatures.

@@ -5,7 +5,7 @@ description: Low-level @streamsy/sync engine APIs for custom framework adapters 
 
 Most applications should use the [Effect UI adapter](/docs/sync/effect-ui). Use the headless `@streamsy/sync` engine directly when building an adapter for another UI framework or driving optimistic sync from plain Effect code.
 
-`Sync` exports every type that its signatures use, such as `Sync.Args`, `Sync.ArgCodecs`, `Sync.ViewSpec`, `Sync.Tx` and `Sync.Answer`. The Effect UI adapter imports nothing else from the package, so an adapter for another framework can be built on the same API. See the [reference](/docs/reference/sync).
+`Sync` exports every type that its signatures use, such as `Sync.Args`, `Sync.ArgCodecs`, `Sync.ViewSpec`, `Sync.Tx`, and `Sync.Answer`. The Effect UI adapter imports nothing else from the package, so an adapter for another framework can be built on the same API. See the [reference](/docs/reference/sync).
 
 ## Install
 
@@ -54,10 +54,10 @@ export const watchNotes = (notebook: string) =>
   Stream.unwrap(Effect.map(Sync.Engine, (engine) => engine.watch(listNotes, { notebook })));
 ```
 
-- **Arguments:** Arguments matching an input State template's parameter names address that stream; JSON-valued arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
-- **`engine.watch(query, args)`:** `entry` and its `results` as one stream. It emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`, with an offset of `"-1"` until the replica has read its stream) once all input streams catch up, holds the entry for the stream's scope, and fails with the errors of `entry` and `results`.
-- **`engine.entry(query, args)`:** Acquires a shared `EntryHandle` with `key`, `results` and `current` (`Effect<Option<Result>>`) in the caller's scope. Closing the scope releases the entry, once. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`: `InvalidStreamParams` when an argument cannot form a stream id, such as `{ notebook: "a/b" }`, and `SyncClosed` after the engine closed. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
-- **`results`:** Emits the current result first, if there is one, then each new result. It fails with `Sync.ResultError`: `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, and `SyncClosed` when the engine closes. See [Errors](#errors).
+- **Arguments:** Arguments matching an input State template's parameter names address that stream. JSON-valued arguments are also available as View parameter expressions. `Sync.query` returns an opaque `Sync.Query` whose `name` and `args` are public.
+- **`engine.watch(query, args)`:** Combines `entry` and its `results` as one stream. It emits the first `Result` (`rows`, `offsets` keyed by stream ID, and `pending`, with an offset of `"-1"` until the replica has read its stream) once all input streams catch up, holds the entry for the stream's scope, and fails with the errors of `entry` and `results`.
+- **`engine.entry(query, args)`:** Acquires a shared `EntryHandle` with `key`, `results`, and `current` (`Effect<Option<Result>>`) in the caller's scope. Closing the scope releases the entry once. Matching queries share one underlying local circuit. It fails with `Sync.EntryError`, which is `InvalidStreamParams` when an argument cannot form a stream ID (such as `{ notebook: "a/b" }`) or `SyncClosed` after the engine closes. A query that reads a State missing from `Sync.layer` is a defect, because only a code change fixes it.
+- **`results`:** Emits the current result first (if one exists), then each new result. It fails with `Sync.ResultError`, which is `SyncStreamFault` when a follower of the query's streams ends, `ViewDataFault` from `@streamsy/views` when a row fails in the query's view, or `SyncClosed` when the engine closes. See [Errors](#errors).
 
 ### Hold an entry outside Effect
 
@@ -129,8 +129,8 @@ export const save = Effect.gen(function* () {
 
 - **Ownership:** `engine.mutate` completes once all optimistic segments settle, or with the answer when a [snapshot or reset](#snapshots-and-resets) dropped them. The engine owns the send fiber, so interrupting the caller leaves the write running.
 - **Optimistic overlay:** `optimistic` must be synchronous and pure. It replays whenever new rows arrive, until a [snapshot or reset](#snapshots-and-resets) drops its writes. Use `tx.at(State, params)` (or `tx.at(State)` for a singleton State stream) to read (`get`, `getMany`, `list`) or write (`upsert`, `update`, `delete`).
-- **When `optimistic` throws:** `mutate` runs `optimistic` once before it adds the mutation. If that first run throws, the engine adds nothing and sends nothing. A `tx.at` params value that cannot form a stream id fails `mutate` with `InvalidStreamParams`. Any other throw, including a `tx.at` on a State missing from `Sync.layer`, is a defect on the `mutate` caller. A later replay that throws cannot stop the write, because the request has left: the run contributes no writes, and the engine logs the thrown value once for the mutation with `Effect.logError`. Neither case sets `status.lastFailure`.
-- **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN`, `Infinity` and `""` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
+- **When `optimistic` throws:** `mutate` runs `optimistic` once before adding the mutation. If that first run throws, the engine adds nothing and sends nothing. A `tx.at` params value that cannot form a stream ID fails `mutate` with `InvalidStreamParams`. Any other throw, including a `tx.at` on a State missing from `Sync.layer`, is a defect on the `mutate` caller. A later replay that throws cannot stop the write because the request has already been sent. That replay contributes no writes, and the engine logs the thrown value once for the mutation with `Effect.logError`. Neither case sets `status.lastFailure`.
+- **Keys and patches:** Keys are strings. `upsert` reads the key from the row's key field, which must be a non-empty string or a finite number (`NaN`, `Infinity`, and `""` throw `TypeError`). `update(key, patch)` on a missing row writes nothing. A patch field set to `undefined` removes the field, since `undefined` has no JSON form. A patch that changes the key field to another value throws `TypeError`.
 - **Error type:** `Sync.mutation` returns a `Sync.Mutation<Args, E, R>` whose `E` is the type of the `error` schema, and `engine.mutate` fails with `E | Sync.MutateError`. `Sync.MutateError` is `SyncClosed | InvalidStreamParams | SyncStreamFault | MutationOutcomeUnknown | MutationUnconfirmed`. `send` may fail with any error. Its error type does not reach `mutate`, because every error that is not a refusal ends as `MutationOutcomeUnknown`. In the example above, `saveNote` has `E = never`, so `save` fails with `Sync.MutateError` only.
 
 ### States
@@ -148,7 +148,7 @@ export const save = Effect.gen(function* () {
                         └─ stream fault ────────────────────────────────▶ SyncStreamFault
 ```
 
-`status.pending` shows `state` as `"sending"`, `"unknown"` or `"sent"`. A refusal, or an error that `retry.while` rejects, can also end the mutation from `sending` on the first attempt. Each arrow on the right removes the mutation and its optimistic rows in one engine transition, and `mutate` resumes after that commit is published. A [snapshot or reset](#snapshots-and-resets) settles a `sent` mutation at once, and one that is still `sending` or `unknown` settles with its answer.
+`status.pending` shows `state` as `"sending"`, `"unknown"`, or `"sent"`. A refusal, or an error that `retry.while` rejects, can also end the mutation from `sending` on the first attempt. Each arrow on the right removes the mutation and its optimistic rows in one engine transition, and `mutate` resumes after that commit is published. A [snapshot or reset](#snapshots-and-resets) settles a `sent` mutation at once, and one that is still `sending` or `unknown` settles with its answer.
 
 ### Retries
 
@@ -156,7 +156,7 @@ The engine sends a mutation with `send(args, { txid, attempt })`. `txid` is the 
 
 - **Refusals:** A typed error that `error` accepts (`Schema.Never` for none) reverts the optimistic rows at once and fails `mutate` with that error, without setting `status.lastFailure`. A refusal is never retried.
 - **`retry.while`:** Says which other errors are transient. The engine retries those with the same `txid` on `retry.schedule`, while the mutation is `unknown` and its rows stay visible. When the schedule runs out, the rows revert, `status.lastFailure` records it, and `mutate` fails with `MutationOutcomeUnknown`, whose `cause` is the last error and `attempts` the number of attempts. An error that `retry.while` rejects ends the same way at once, with `attempts: 1`. A `send` that interrupts itself while the engine is open also ends with `MutationOutcomeUnknown`, because the write may have reached the server. Only the engine's close ends a `send` with `SyncClosed`.
-- **Default:** `retry.while` defaults to `isRetryableFault` from `@streamsy/core`, which is true only for an error whose `isRetryable` is `true`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is not retried unless it passes `retry: { while: HttpClient.isTransientError }`, as above. That predicate accepts a transport error, a timeout, and status 408, 429, 500, 502, 503 and 504. A retry is safe only if the server treats `txid` as an idempotency key, which is why the engine does not retry by default.
+- **Default:** `retry.while` defaults to `isRetryableFault` from `@streamsy/core`, which is true only for an error whose `isRetryable` is `true`. An `HttpClientError` has no `isRetryable`, so a `send` built on `HttpClient` is not retried unless it passes `retry: { while: HttpClient.isTransientError }`, as above. That predicate accepts a transport error, a timeout, and status 408, 429, 500, 502, 503, and 504. A retry is safe only if the server treats `txid` as an idempotency key, which is why the engine does not retry by default.
 - **Schedule:** `retry.schedule` defaults to 5 exponential retries from `100 ms`. Attempts keep counting while the engine is offline, so a mutation that must outlast an outage passes a longer schedule. `Sync.layer({ retry: { send } })` sets the default `retry` for every mutation, and a mutation's `retry` replaces each field it sets.
 - **Scope:** Each attempt runs in its own scope. `send` may require `Scope.Scope`, and a resource that it acquires with `Effect.acquireRelease` is released when that attempt ends.
 - **Time limits:** The engine sets no time limit on `send`. Apply `Effect.timeout` inside `send` when a request needs one, and decide with `retry.while` whether a timeout is worth a retry.
@@ -164,19 +164,19 @@ The engine sends a mutation with `send(args, { txid, attempt })`. `txid` is the 
 
 ## Confirm a write
 
-`send` returns a `Sync.Answer`: a `Frontier.Token`, a `Sync.Txid`, an array of confirmations, or `void`:
+`send` returns a `Sync.Answer` (a `Frontier.Token`, a `Sync.Txid`, an array of confirmations, or `void`):
 
 - **Tokens (`Frontier.Token`):** Build them on the server with [`Frontier.token`](/docs/reference/core/frontier#frontiertoken-and-frontiertoken) and decode them with `Frontier.Token`, both from `@streamsy/core`. Each replica tracks its own stream offset, and learns upstream source offsets from `Frontier.collection` rows published by [projections](/docs/projections/frontier) or [`View.circuit`](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
-- **Segment reconciliation:** A mutation keeps one segment per replica it reads or writes. It is confirmable when each confirmation it answered is reached on one or more of those replicas: a token when the replica's own offset, or its frontier row for the token's stream, passes the token's offset; a `Sync.Txid` when the replica has seen a change with that `txid` since the mutation started. Once it is confirmable, a written segment drops as soon as its replica has reached one or more of the confirmations, and a segment that was only read drops at once. `mutate` completes when every segment has dropped. Until then each replica keeps its optimistic rows, so with two tokens over two replicas the first replica's rows stay optimistic until the second token is reached. If every returned token names another stream and a written replica's State declares no `Frontier.collection` collection, the mutation reverts its optimistic rows and `mutate` dies with a defect that names the stream and the State. The mistake is in the State declaration or the server's answer, and it repeats on every run.
-- **Answer only what the client can observe:** A server must answer only tokens for streams that the client can observe: the written replica's own stream, or a stream that the replica's `Frontier.collection` names. A confirmation that no replica of the mutation can reach is never skipped. The mutation waits for it and ends in `MutationUnconfirmed` after `confirmTimeout`.
+- **Segment reconciliation:** A mutation keeps one segment for each replica it reads or writes. A mutation becomes confirmable when every confirmation in its answer has been reached on at least one of those replicas. A `Frontier.Token` is reached when a replica's own offset or its frontier row for that stream reaches or passes the token's offset. A `Sync.Txid` is reached when a replica sees a change with that `txid` after the mutation started. Once confirmable, each written segment drops as soon as its replica reaches at least one confirmation, and read-only segments drop immediately. `mutate` completes when every segment has dropped. Until then, each replica keeps its optimistic rows (so with two tokens across two replicas, the first replica stays optimistic until the second token is reached). If every returned token names another stream and a written replica's State declares no `Frontier.collection`, the mutation reverts its optimistic rows and `mutate` dies with a defect naming both the stream and the State. That mistake is in the State declaration or the server's answer, and it repeats on every run.
+- **Answer only what the client can observe:** A server must answer only tokens for streams the client can observe, namely the written replica's own stream or a stream named in its `Frontier.collection`. A confirmation that no replica of the mutation can reach is never skipped. The mutation waits for it and ends in `MutationUnconfirmed` after `confirmTimeout`.
 - **Transaction IDs (`Sync.Txid`):** `Sync.Txid.make({ txid })` is reached when a State change carrying matching `headers.txid` arrives (before or after the reply). With several `Txid` values the mutation waits for a change with each of them. See [Confirm with a `txid`](#confirm-with-a-txid).
-- **Immediate (`void`):** Releases every segment immediately; return `void` only when the write is already visible.
+- **Immediate (`void`):** Releases every segment immediately. Return `void` only when the write is already visible.
 
 ### Rules for the server
 
 The engine cannot check these rules. A server that breaks one confirms too early, or reverts rows that the user expects to stay.
 
-- **One projection writes every row for a `txid` on a stream.** A `Sync.Txid` is reached on the first change that carries it. The engine compares `headers.txid` with the answer as a whole string. If two projections write rows with the same `txid` to one State stream, the first one's change confirms the mutation, and the optimistic rows that the second projection would replace disappear until its rows arrive. Tokens follow the same rule: on one State stream, the projection that publishes the frontier row for a source writes every row that derives from that source. See [Several projections](#several-projections).
+- **One projection writes every row for a `txid` on a stream.** A `Sync.Txid` is reached on the first change that carries it. The engine compares `headers.txid` with the answer as a whole string. If two projections write rows with the same `txid` to one State stream, the first one's change confirms the mutation, and the optimistic rows that the second projection would replace disappear until its rows arrive. Tokens follow the same rule. On one State stream, the projection that publishes the frontier row for a source must write every row that derives from that source. See [Several projections](#several-projections).
 - **A `Txid` does not confirm through a `View.circuit`.** A circuit's output rows carry its `unit.idempotencyKey` as `txid`, not the `txid` of the write that fed it. For a stream behind a circuit, answer a `Frontier.Token` and publish [frontier rows](/docs/views/routing-and-frontiers#publish-frontier-rows) with `frontier: true`.
 - **A write that a projection ignores reverts, and `mutate` succeeds.** A token is reached when the frontier passes its offset, whatever the projection wrote for that event. If the projection dropped or rejected the write, the optimistic rows revert when the frontier passes, and `mutate` succeeds. To tell the user why, have the projection write a receipt row, such as a rejection with a reason, and read it with an ordinary query.
 
@@ -258,7 +258,7 @@ A read model fed by a slow pipeline, such as change data capture behind a laggin
 
 When a stream closes, the transition that applies its last batch marks the replica closed and caught up, and `StreamStatus.closed` becomes true. Entries on it keep their results, which are final. The engine runs the confirmation pass once more with that batch, and each mutation that still holds a written segment on the replica fails with `MutationUnconfirmed` when the replica has reached none of its confirmations, because no later batch can confirm it. A segment whose replica has reached a confirmation, or that was only read, waits for the mutation to become confirmable on its other replicas, within `confirmTimeout`.
 
-A mutation that writes to a closed stream settles by the same rule: after its answer the engine runs one confirmation pass, and fails it with `MutationUnconfirmed` if a segment is still held. A mutation that is still sending when the stream closes waits for its answer first, so a refusal or an unknown outcome keeps its own error.
+A mutation that writes to a closed stream settles by the same rule. After its answer, the engine runs one confirmation pass and fails the mutation with `MutationUnconfirmed` if a segment is still held. A mutation that is still sending when the stream closes waits for its answer first, so a refusal or an unknown outcome keeps its own error.
 
 ### Snapshots and resets
 
@@ -277,14 +277,14 @@ If the new rows do not hold the write yet, the optimistic row disappears until t
 
 Configure `Sync.layer({ streams, retry?, linger?, confirmTimeout? })` with `retry.send` (the default [`retry`](#retries) of each mutation), `retry.follow` (default: unbounded jittered backoff from `200 ms` to `30 s`), `linger` (default: `0`), and `confirmTimeout` (default: 30 seconds, see [Time limit](#time-limit)).
 
-- **`linger`** — an entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder's scope closes.
-- **`status`** returns `Sync.Status`: `online`, `streams`, `pending` and `lastFailure`. Each entry of `streams` has the stream's `id`, `offset`, `caughtUp`, `online`, `closed` and `failure`. `Status.online` is true when every stream is online. A transient read error sets that stream's `online` to `false` while its results and pending writes stay. Over long-poll, a stream goes back `online` only when a read succeeds, so on a quiet stream that can take up to the server's long-poll timeout, which is at most 30 s with the default `longPollTimeoutMs`. `failure` is the `SyncStreamFault` that ended the stream's follower. Each entry of `pending` has `txid`, `mutation`, `state` as `"sending" | "sent" | "unknown"`, `startedAt`, and `sentAt`, the time of the answer, both in epoch milliseconds. A status holds no duration, so two reads between commits are equal. Compute a pending write's age from `startedAt`.
-- **`statusChanges`** emits the current `Sync.Status`, then each status that differs from the last. It subscribes under the engine's transition lock, so it misses no change. Prefer it to reading `status` after each element of `commits`.
-- **`lastFailure`** is a `Sync.FailureRecord` with `seq`, `at`, `error` and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed` and `ViewDataFault` set it, the last with the query's name in `query`. A refusal and a defect do not.
-- **`commits`** emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions/states, connectivity, offsets, or `lastFailure` change. Match `Commit.changed` to `EntryHandle.key`.
+- **`linger`:** An entry with no holder stays open for `linger`, then closes. A replica that no entry and no pending mutation uses stops its follower in that same transition, so `linger` is the only wait. A failed entry closes as soon as its last holder's scope closes.
+- **`status`:** Returns `Sync.Status` (`online`, `streams`, `pending`, and `lastFailure`). Each entry in `streams` has `id`, `offset`, `caughtUp`, `online`, `closed`, and `failure` (the `SyncStreamFault` that ended the stream's follower). `Status.online` is `true` when every stream is online. A transient read error sets that stream's `online` to `false` while its results and pending writes stay. Over long polling, a stream goes back online only when a read succeeds, so on a quiet stream that can take up to the server's `longPollTimeoutMs` (30 s by default). Each entry in `pending` has `txid`, `mutation`, `state` (`"sending" | "sent" | "unknown"`), `startedAt`, and `sentAt` (both in epoch milliseconds). A status holds no duration, so two reads between commits are equal. Compute a pending write's age from `startedAt`.
+- **`statusChanges`:** Emits the current `Sync.Status`, then each status that differs from the last. It subscribes under the engine's transition lock, so it misses no change. Prefer it to reading `status` after each element of `commits`.
+- **`lastFailure`:** Holds a `Sync.FailureRecord` with `seq`, `at`, `error`, and `query`, and is never cleared. `seq` is the `seq` of the commit that recorded it, so show a toast when `seq` changes. `SyncStreamFault`, `MutationOutcomeUnknown`, `MutationUnconfirmed`, and `ViewDataFault` set it, with `ViewDataFault` also setting the query's name in `query`. A refusal and a defect do not set `lastFailure`.
+- **`commits`:** Emits a `Sync.Commit` (`seq`, `changed` entry keys, `pending` txids, `offsets`) whenever results, pending transactions or states, connectivity, offsets, or `lastFailure` change. Match `Commit.changed` to `EntryHandle.key`.
 - **Trims and compacts:** A follower whose read fails with `OffsetGone`, because a [trim or compact](/docs/streams/compact#what-readers-see) removed messages that it has not read, starts again from `"-1"` on the same replica. The `reset` of the stored snapshot replaces the replica's rows, and the whole catch-up applies in one step, so a query goes from the old rows to the current ones. The same trim point twice in a row ends the follower with a `SyncStreamFault` whose `reason` is `OffsetGone`.
-- **Terminal follower failures** fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower; failed handles retain their error until their scope closes, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
-- **Circuit failures** fail only their own entry, with the `ViewDataFault` or the defect. A failed entry is never handed out again: the next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
+- **Terminal follower failures:** Fail affected entries and pending mutations holding segments on that replica with a `SyncStreamFault`, whose `reason` is the core error that ended the follower. Failed handles retain their error until their scope closes, while the next `entry` or `watch` opens a fresh replica. A follower that dies with a defect kills those results and mutations with the defect. The engine logs it with `Effect.logError` and keeps running.
+- **Circuit failures:** Fail only their own entry, with the `ViewDataFault` or the defect. A failed entry is never handed out again. The next `entry` or `watch` for the same query and arguments opens a new entry with a new key.
 
 ## Errors
 
@@ -326,7 +326,7 @@ export const firstNotes = (notebook: string) =>
 
 The engine closes with the scope that built `Sync.layer`.
 
-1. `entry`, `watch` and `mutate` calls that start after the close fail with `SyncClosed`.
+1. `entry`, `watch`, and `mutate` calls that start after the close fail with `SyncClosed`.
 2. A `mutate` that is waiting fails with `SyncClosed`. Its `send` fiber is interrupted, so the server may have applied the write.
 3. The `results` stream of each held entry fails with `SyncClosed`.
 
@@ -334,14 +334,14 @@ An entry that closes because its last holder's scope closed ends its `results` w
 
 ## Limits
 
-- **JSON-identity schemas:** Collection schemas must be JSON-identity: a decoded value must equal its raw JSON, so avoid transforms such as `Date`. The engine compares rows as JSON values, ignoring key order.
+- **JSON-identity schemas:** Collection schemas must be JSON-identity, meaning a decoded value must equal its raw JSON. Avoid transforms such as `Date`. The engine compares rows as JSON values, ignoring key order.
 - **Pending is per collection:** `Result.pending` is true while a pending mutation writes to a collection that the query reads, even when the write touches no row in the result. There is no pending flag for each row.
 - **Frontier rows are not queryable:** The rows of a `Frontier.collection` are input to confirmation only. The engine keeps them out of the rows that queries see, so a query that reads a frontier collection returns no rows. To read a frontier, use [`Frontier.follow` or `Frontier.await`](/docs/streams/frontier#consume) on the stream.
-- **Memory only:** Replicas live in memory. There is no persistence, snapshot bootstrap or sharing between tabs.
+- **Memory only:** Replicas live in memory. There is no persistence, snapshot bootstrap, or sharing between tabs.
 
 ## Test in memory
 
-Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger?, confirmTimeout? })`. It provides `Sync.Engine`, `Sync.MemoryHost` and your group's State services on one in-process memory host.
+Import `Sync` from `@streamsy/sync/testing` (free of `effect/ui`) and provide `Sync.layerMemory({ streams, retry?, linger?, confirmTimeout? })`. It provides `Sync.Engine`, `Sync.MemoryHost`, and your group's State services on one in-process memory host.
 
 `yield* Sync.settled` completes when no transition is queued or running, every replica has applied its stream up to the memory host's tail, and every open entry on caught-up streams has its first result or failure. After it, `entry.current` holds a result unless the entry failed:
 
@@ -377,6 +377,6 @@ export const test = Effect.gen(function* () {
 
 ## Next steps
 
-- [Effect UI](/docs/sync/effect-ui) — mount live synced queries and optimistic mutations in Effect UI components.
-- [`@streamsy/sync` reference](/docs/reference/sync) — every public export of `@streamsy/sync`, `@streamsy/sync/testing`, and `@streamsy/sync/effect-ui`.
-- [Browser sync overview](/docs/sync) — compare `@streamsy/sync` with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).
+- [Effect UI](/docs/sync/effect-ui): Mount live synced queries and optimistic mutations in Effect UI components.
+- [`@streamsy/sync` reference](/docs/reference/sync): Every public export of `@streamsy/sync`, `@streamsy/sync/testing`, and `@streamsy/sync/effect-ui`.
+- [Browser sync overview](/docs/sync): Compare `@streamsy/sync` with [TanStack DB](/docs/sync/tanstack-db) and [Live Views snapshots](/docs/sync/live).
