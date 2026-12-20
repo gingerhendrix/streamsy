@@ -797,7 +797,7 @@ Each pass runs in a span named `Projection.pass`. The pass span and the stream p
 | Every span inside a pass                                                                                               | `streamsy.projection.id`         | The projection of the enclosing pass. Covers handler spans and `ViewsSql.process`          |
 | `Protocol.create`, `Protocol.append`, `Protocol.head`, `Protocol.read`, `Protocol.readNext`, `Protocol.expireIfNeeded` | `streamsy.stream.id`             | The stream the operation acts on                                                           |
 
-A pass carries all its pass attributes once it starts its work, including a pass that finds no input. The other pass attributes stay on the pass span and do not propagate. A read inside a pass carries both `streamsy.projection.id` and the `streamsy.stream.id` of the input it reads. To find the inputs that a pass read, use its `Protocol.read` and `Protocol.readNext` spans, not `streamsy.projection.inputs`. Leave out `Protocol.readRecord`, an internal span that carries no `streamsy.stream.id`. A protocol span that runs in another process, such as an append over HTTP, does not inherit `streamsy.projection.id`.
+A pass carries all its pass attributes once it starts its work, including a pass that finds no input. The other pass attributes stay on the pass span and do not propagate. A read inside a pass carries both `streamsy.projection.id` and the `streamsy.stream.id` of the input it reads. To find the inputs that a pass read, use its `Protocol.read` and `Protocol.readNext` spans, not `streamsy.projection.inputs`. A protocol span that runs in another process, such as an append over HTTP, does not inherit `streamsy.projection.id`.
 
 ## Reads
 
@@ -1012,7 +1012,7 @@ same<Lag, Projection.Lag>(true);
 `lag(bound, targets?)` compares one committed checkpoint with a tails vector and returns a `Projection.Lag`. Without `targets`, it calls `tails` first. It loads the checkpoint through the binding's write path and runs no unit.
 
 - `committed` is the input's checkpoint offset, `"-1"` until a pass has read the input. `target` is the tail offset from the vector.
-- `behind` is `true` while the input has not reached `target`, the target is closed and the checkpoint has not processed the close, or a pinned unit still holds a range of the input. For an input that the binding has not read, `lag` reads it once from the start: an input with no messages up to the target is not behind.
+- `behind` is `true` while the input has not reached `target`, the target is closed and the checkpoint has not processed the close, or a pinned unit still holds a range of the input. For an input that the binding has not read, `lag` reads it once from the start: an input with no messages up to the target is not behind. A read over `RemoteStreams` carries no message offsets, so there any message counts, and an input that gained messages after the target stays behind until the binding reads it.
 - `caughtUp` is `true` when no input is behind and the checkpoint has no pinned unit.
 - With `targets`, `lag` checks that the vector names the declaration's input streams. A vector that does not decode fails with phase `load` and reason `DecodeFault`. A vector with another stream or other input names fails with reason `IdentityMismatch`. `lag` with `targets` also reads each input's head again, and a head behind its target, or no longer closed at a closed target, fails with `HistoryUnavailable`.
 - A binding that ended after an input was lost fails with `HistoryUnavailable`.
@@ -1167,6 +1167,7 @@ same<typeof drop, typeof Projection.drop>(true);
 - Stop every runner of the id first.
 - `drop` runs no `cleanup` callback, so private state such as state table rows stays.
 - A stream that a binding created before its owned outputs were recorded is not found. Retire that binding with its declaration first.
+- A stream id is unique across all storage owners of a deployment. `drop` removes or closes the recorded streams on the `StorageOwner` it runs with, so an exclusive output on another owner stays. Remove that stream on its own owner.
 
 ## Helpers
 

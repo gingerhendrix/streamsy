@@ -118,7 +118,7 @@ The owner does not authenticate requests arriving on a link mount. It trusts eve
 
 ## Conflicting providers
 
-Each linked stream must come exclusively from its link. If the caller's `layer` also provides that stream (for example by including it in the caller's local `Streamsy.group`), object startup fails, requests return 503, and logs name the conflicting stream. A repeated startup failure is logged at most once a minute for each cause. This prevents writes from silently landing in a local copy that readers never see.
+Each linked stream must come exclusively from its link. If the caller's `layer` also provides that stream (for example by including it in the caller's local `Streamsy.group`), object startup fails, requests return 503, and logs name the conflicting stream. A startup failure with the same cause as the one before it is logged at most once a minute. A failure with another cause is logged at once, so causes that alternate are each logged. This prevents writes from silently landing in a local copy that readers never see.
 
 ## Limits across owners
 

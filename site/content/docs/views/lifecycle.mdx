@@ -122,10 +122,10 @@ The older generation picks up from its saved checkpoint and continues writing to
 
 Always **stop and drain all runners** for a binding before calling `Projection.forget` or `Projection.retire`—an active or pinned runner can still append to an open stream.
 
-| Operation                                            | Checkpoint                                                   | Operator state                   | Owned output streams | Route records                                      | Later run of same generation                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- | -------------------- | -------------------------------------------------- | -------------------------------------------------------------- |
-| `Projection.forget(bound)`                           | Deleted (tombstone stays if already retired)                 | Cleared in the owner transaction | Kept                 | Marked forgotten (tombstoned bindings keep theirs) | Exclusive output fails empty-and-open check (`OutputRejected`) |
-| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone (even if checkpoint cannot be decoded) | Cleared in the owner transaction | Removed or closed    | Cleared on removal, kept on close                  | Fails at `load` with `RetiredGeneration`                       |
+| Operation                                            | Checkpoint                                                   | Operator state                   | Owned output streams | Route records                                      | Later run of same generation             |
+| ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- | -------------------- | -------------------------------------------------- | ---------------------------------------- |
+| `Projection.forget(bound)`                           | Deleted (tombstone stays if already retired)                 | Cleared in the owner transaction | Kept                 | Marked forgotten (tombstoned bindings keep theirs) | Unsupported. Raise `generation`          |
+| `Projection.retire(circuit, params, { generation })` | Fenced by a tombstone (even if checkpoint cannot be decoded) | Cleared in the owner transaction | Removed or closed    | Cleared on removal, kept on close                  | Fails at `load` with `RetiredGeneration` |
 
 ### Forget
 

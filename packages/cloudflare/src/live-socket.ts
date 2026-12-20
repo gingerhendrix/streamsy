@@ -291,7 +291,8 @@ export const makeLiveSockets = Effect.fn("LiveSocket.make")(function* (
         // never get a push. Refuse it so the client falls back to long-poll.
         // The check cannot see the mismatch when the object also holds a stream whose name
         // is the route prefix followed by the stream name, such as `streams/notes`. That
-        // socket is accepted and receives no pushes.
+        // socket is accepted. Commits to the stream it reads do not wake it, and a commit to
+        // `streams/notes` can wake it instead.
         const refused = yield* storage.record(StreamId.make(id)).pipe(
           Effect.flatMap((record) =>
             Option.isSome(record)

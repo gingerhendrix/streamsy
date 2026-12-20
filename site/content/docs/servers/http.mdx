@@ -126,7 +126,7 @@ Long polls return 204 with a cursor on timeout, and SSE responses close after `s
 Streamsy adds five extensions to the standard Durable Streams HTTP protocol:
 
 - **`Stream-Expected-Offset` on `POST`:** Appends only when the current tail matches the header value. The value `-1` appends only when nothing was ever appended. A mismatch writes nothing and returns 409 with the current tail in `stream-next-offset`.
-- **`Stream-Touch: false` on `GET`:** Reads without renewing the stream's sliding TTL, and commits nothing. Projections read their inputs this way ([`Stream-Touch`](/docs/reference/http/protocol#stream-touch)).
+- **`Stream-Touch: false` on `GET`:** Reads without renewing the stream's sliding TTL, and commits no renewal. A stream whose expiry has already passed is still deleted. Projections read their inputs this way ([`Stream-Touch`](/docs/reference/http/protocol#stream-touch)).
 - **`snapshot=materialized` on `GET`:** Answers a read from the start of a State stream with its current rows, when the mount has a source for it ([Start from a snapshot](/docs/servers/snapshots)).
 - **`stream-conflict-reason` on append 409:** Distinguishes `sequence` conflicts (`Stream-Seq` did not advance) from `content-type` conflicts so retrying writers can tell duplicates apart. `RemoteStreams` maps this header into [`AppendConflict.reason`](/docs/reference/core/errors#appendconflict).
 - **`live=websocket` on `GET`:** Hibernatable WebSocket live reads on Cloudflare `StreamsyObject` hosts with `live.websocket` enabled. All other hosts return 426 so clients fall back to long polling ([Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets)).
@@ -319,6 +319,7 @@ const Cors = HttpRouter.cors({
   allowedMethods: ["GET", "HEAD", "POST"],
   allowedHeaders: [
     "authorization",
+    "cache-control",
     "content-type",
     "if-none-match",
     "producer-id",
@@ -328,6 +329,8 @@ const Cors = HttpRouter.cors({
     "stream-expected-offset",
     "stream-seq",
     "stream-touch",
+    "traceparent",
+    "b3",
   ],
   exposedHeaders: [
     "stream-next-offset",
@@ -347,7 +350,7 @@ const Cors = HttpRouter.cors({
 export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` (plus `"stream-touch"` if browser clients pass `touch: false`) are enough, with the first six `exposedHeaders`. Without `stream-earliest-offset`, a browser client on another origin reports a [trimmed stream](/docs/streams/trim#before-the-first-trim-in-production) as deleted. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
+`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. `RemoteStreams` in a browser sends `cache-control` on some reads and forks, and the Effect HTTP client adds the trace headers `traceparent` and `b3`. Allow them as above, or turn off trace propagation with `HttpClient.TracerPropagationEnabled`. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` (plus `"stream-touch"` if browser clients pass `touch: false`, and the `RemoteStreams` headers above) are enough, with the first six `exposedHeaders`. Without `stream-earliest-offset`, a browser client on another origin reports a [trimmed stream](/docs/streams/trim#before-the-first-trim-in-production) as deleted. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
 
 ## HttpApiBuilder
 

@@ -100,21 +100,9 @@ If a second writer commits first, the slower writer usually fails with retryable
 
 - **Routed outputs:** Pass the bound declaration (`declaration.at(params)` or `declaration.singleton`) with its routed outputs intact so `forget` marks route records forgotten and a later `Projection.retire` can still locate those streams. Routed forget requires owner-record listing (supported on SQLite, Postgres, Memory, and MySQL unless a legacy hashed key blocks listing, see [MySQL owner record listing](/docs/reference/storage/sql-storage#mysql-owner-record-listing)).
 - **Transaction safety:** With `transaction: true` (with or without `cleanup`), `forget` re-checks the checkpoint after cleanup and rolls back with retryable `TokenConflict` if another host committed or retired the binding concurrently (or a retryable `StorageFault` deadlock on MySQL `REPEATABLE READ`). Never swallow errors from a nested `forget` or cleanup callback inside your own owner transaction, because nested forgets do not create savepoints.
-- **Unreadable checkpoints:** `forget` treats an undecodable record as live, so forgetting a corrupted tombstone allows the generation to run again.
+- **Unreadable checkpoints:** `forget` treats an undecodable record as live and deletes it. A corrupted tombstone is deleted too, so its generation is no longer fenced. Do not run that generation again.
 
-After forgetting a live checkpoint, the next run starts at `"-1"` (and re-runs handler side effects):
-
-| Projection kind                              | Next run at the same generation                                                                                  |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Fold without outputs                         | Rebuilds from `initial` state                                                                                    |
-| `FoldByKey` into an existing State stream    | Folds history over existing rows, doubling counters unless you also run `StateTable.reset`                       |
-| Unwrapped output without `transaction: true` | Restarts at `producerSeq: 0` in the same epoch, so streams with retained producer state drop duplicate sequences |
-| Unwrapped output with `transaction: true`    | Appends replayed items after existing items                                                                      |
-| Exclusive fixed `perGeneration` output       | Fails first-write check with non-retryable `OutputRejected` if populated or closed                               |
-| Routed output                                | Checks each forgotten stream again on first open and fails with `OutputRejected` if populated or closed          |
-| Views circuit                                | Starts with an empty operator namespace, rolling back if outputs fail checks                                     |
-
-To replay cleanly into fresh output streams after forgetting or after a gone input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)), raise `generation` instead.
+After `forget`, raise `generation` to run the projection again. A new generation replays from `"-1"` into fresh output streams. A run of the same binding at the same generation after `forget` or `CheckpointStore.remove` is unsupported. This also holds after a gone input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)).
 
 ## Several backends
 

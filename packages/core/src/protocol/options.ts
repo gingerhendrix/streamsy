@@ -61,8 +61,9 @@ export interface ReadOptions {
   /**
    * Whether this read renews a sliding TTL (`ttlSeconds`). Defaults to `true`, as the Durable
    * Streams protocol asks. Pass `false` to observe a stream without extending its life: the
-   * read then commits nothing. Projections read their inputs this way. Over HTTP the option is
-   * the `Stream-Touch: false` request header, a Streamsy extension.
+   * read then commits no renewal. A stream whose expiry has already passed is still deleted.
+   * Projections read their inputs this way. Over HTTP the option is the `Stream-Touch: false`
+   * request header, a Streamsy extension.
    */
   readonly touch?: boolean;
 }
@@ -79,8 +80,9 @@ export interface ReadNextOptions {
   /**
    * Whether this read renews a sliding TTL (`ttlSeconds`). Defaults to `true`, as the Durable
    * Streams protocol asks. Pass `false` to observe a stream without extending its life: the
-   * read then commits nothing. Projections read their inputs this way. Over HTTP the option is
-   * the `Stream-Touch: false` request header, a Streamsy extension.
+   * read then commits no renewal. A stream whose expiry has already passed is still deleted.
+   * Projections read their inputs this way. Over HTTP the option is the `Stream-Touch: false`
+   * request header, a Streamsy extension.
    */
   readonly touch?: boolean;
 }
