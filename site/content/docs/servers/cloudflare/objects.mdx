@@ -106,7 +106,7 @@ export class FolderObject extends StreamsyObject.make<Env, Files | CheckpointSto
 
 The third type parameter of `StreamsyObject.make` lists the services supplied by `links`. The host provides link services both beside `layer` and into `layer`, so startup logic in `layer` can access linked streams.
 
-The caller link only forwards requests matching `group` under `prefix`, rejects unmatched paths with 404 without calling any object, and keeps the default capabilities, with both `expectedOffset` and `producer` on, because the owner is always a Streamsy mount.
+The caller link forwards only requests matching `group` under `prefix` and rejects unmatched paths with 404 without calling any object. It keeps the default capabilities (`expectedOffset` and `producer` both enabled), because the owner is always a Streamsy mount.
 
 The owner creates each remote frontier stream before the first producer append. Use `access: "append"` when callers only append, or `access: "full"` when trusted callers also create or remove streams.
 
@@ -125,7 +125,7 @@ Each linked stream must come exclusively from its link. If the caller's `layer` 
 Because an object link is an internal protocol client, each write is a separate request to the owner rather than part of the caller's SQLite transaction:
 
 - **Single-owner transactions:** `StorageOwner.withTransaction` and projections with `transaction: true` cover only the caller's local storage.
-- **Cross-object outputs:** Projections writing to a linked output omit `transaction` so they use [pinned producer positions](/docs/projections/guarantees#producer), ensuring retries return `Duplicate` instead of writing items twice. Create the remote output stream (including frontier streams) on its owner beforehand because producer auto-creation applies only to the checkpoint owner's local storage.
+- **Cross-object outputs:** Projections writing to a linked output omit `transaction` and use [pinned producer positions](/docs/projections/guarantees#producer), so retries return `Duplicate` instead of writing items twice. Create the remote output stream (including frontier streams) on its owner beforehand because producer auto-creation applies only to the checkpoint owner's local storage.
 - **Same-object forks:** A fork source and its child must reside on the same Durable Object.
 - **Local commit triggers only:** Commits on the owner do not schedule `ProjectionWakeup.attach` bindings on the caller ([Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections)).
 

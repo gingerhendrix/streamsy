@@ -30,12 +30,12 @@ Key details:
 
 - **Pass the full `storage` handle:** Each mutation runs in a transaction, so the driver needs the transaction API on `ctx.storage` (not `ctx.storage.sql`).
 - **Long-poll default:** `longPollTimeoutMs` defaults to `25 s` (`DurableObjectStorage.DEFAULT_LONG_POLL_TIMEOUT_MS`) rather than `30 s` to fit Cloudflare request lifetimes.
-- **Lazy initialization:** Inside `StreamsyObject.make`, pass a `layer: (state) => ...` function; the object builds the storage Layer and runs the streams schema migration automatically on first access.
+- **Lazy initialization:** Inside `StreamsyObject.make`, pass a `layer: (state) => ...` function. The object builds the storage Layer and runs the streams schema migration automatically on first access.
 - **Expiry sweeps:** Durable Objects automatically sweep expired streams via their alarm at each deadline. See [Expiry](/docs/streams/create#expiry).
 
 ## Object ownership and transactions
 
-Every Durable Object is an isolated storage owner. Each build of `DurableObjectStorage.layer` is a new owner with a new id:
+Every Durable Object is an isolated storage owner. Each build of `DurableObjectStorage.layer` is a new owner with a new ID:
 
 - **Single-object boundary:** Forks, multi-stream mutations, and `StorageOwner.withTransaction` transactions stay strictly inside one Durable Object.
 - **Writing across objects:** To deliver rows to a stream owned by another object, use a [producer-path](/docs/projections/guarantees#producer) projection output (omitting `transaction`) or an [object link](/docs/servers/cloudflare/objects).
@@ -91,8 +91,8 @@ export class ShopObject extends StreamsyObject.make<unknown, Streamsy.Host<typeo
 
 ## Next steps
 
-- [Run on Cloudflare](/docs/servers/cloudflare) — Worker routing, `StreamsyObject.make`, placement, and Alchemy
-- [Schedule work with alarms](/docs/servers/cloudflare/alarms) — `ProjectionWakeup.attach`, retries, and recovery after eviction
-- [Connect Durable Objects](/docs/servers/cloudflare/objects) — object links without going over the network
-- [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets) — hibernatable live readers
-- [`DurableObjectStorage` reference](/docs/reference/storage/durable-object-storage) — full API signatures and options
+- [Run on Cloudflare](/docs/servers/cloudflare): Worker routing, `StreamsyObject.make`, placement, and Alchemy.
+- [Schedule work with alarms](/docs/servers/cloudflare/alarms): `ProjectionWakeup.attach`, retries, and recovery after eviction.
+- [Connect Durable Objects](/docs/servers/cloudflare/objects): Object links without going over the network.
+- [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets): Hibernatable live readers.
+- [`DurableObjectStorage` reference](/docs/reference/storage/durable-object-storage): Full API signatures and options.

@@ -54,20 +54,20 @@ const remote = RemoteStreams.layer(shop, {
 }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-The layer adds `snapshot=materialized` to each read from the start. [`@streamsy/sync`](/docs/sync/engine), [`View.live`](/docs/sync/live) and `Streams.follow` need no other change, because the response is a normal State snapshot: `snapshot-start`, one upsert for each row, and `snapshot-end`. Another Durable Streams client can add the query parameter itself.
+The Layer adds `snapshot=materialized` to each read from the start. [`@streamsy/sync`](/docs/sync/engine), [`View.live`](/docs/sync/live), and `Streams.follow` need no other change, because the response is a normal State snapshot: `snapshot-start`, one upsert for each row, and `snapshot-end`. Another Durable Streams client can add the query parameter itself.
 
-Use the option for readers that keep rows. A reader that handles each change, such as a projection that counts events, sees one upsert for each current row in place of the history, and no deletes. Give such a reader its own layer without the option.
+Use the option for readers that keep rows. A reader that handles each change, such as a projection that counts events, sees one upsert for each current row in place of the history, and no deletes. Give such a reader its own Layer without the option.
 
 The option has no effect on `live: "sse"` and `live: "websocket"` reads. `follow` and the sync engine make their first read over plain HTTP in every mode, so they still start from the snapshot.
 
 ## When the server sends the history
 
-The server answers with the ordinary read, and the client needs no special case, when:
+The server falls back to an ordinary history read, so the client needs no special case, when any of these holds:
 
-- no source serves the stream, or the server does not know the parameter,
-- the stream has a `snapshot-start` with no `snapshot-end` yet,
-- the source fails. The server logs a warning with the fault,
-- the request has an `offset` other than `-1`, or `live=sse` or `live=websocket`.
+- No snapshot source serves the stream, or the server does not support `snapshot=materialized`.
+- The stream has an open `snapshot-start` without a matching `snapshot-end`.
+- The snapshot source fails (the server logs a warning with the fault).
+- The request passes an `offset` other than `-1`, `live=sse`, or `live=websocket`.
 
 The [access rules](/docs/servers/http#access) of the mount apply as they do to an ordinary read, and a missing stream still answers 404.
 
@@ -101,10 +101,10 @@ const load = Effect.gen(function* () {
 });
 ```
 
-`rows` holds `{ type, key, value }` with decoded values. `open` is `true` while the stream is inside a snapshot that has not ended. The rows can then include some that its `snapshot-end` removes, so read again later or follow the stream from the start.
+`rows` holds `{ type, key, value }` entries with decoded values. `open` is `true` while the stream is inside an unfinished snapshot. While `open` is `true`, `rows` can include entries that `snapshot-end` will remove, so read again later or follow the stream from the start.
 
 ## Next steps
 
-- [State tables](/docs/projections/state-table): Define, migrate and run the table.
+- [State tables](/docs/projections/state-table): Define, migrate, and run the table.
 - [Connect to a remote server](/docs/servers/remote): The other options of `RemoteStreams`.
 - [Browser sync](/docs/sync): Choose a client that keeps the rows.

@@ -3,7 +3,7 @@ title: Schedule work with alarms
 description: Run deadline work on a Cloudflare Durable Object through wakeups, with one owner of the object's single alarm, in a StreamsyObject, a hand-written class or an Alchemy object.
 ---
 
-A Cloudflare Durable Object has one native alarm, and `setAlarm` replaces whatever was set before. So in each object exactly one component owns that alarm, and every other piece of deadline work is a client of it. In Streamsy that work is a **wakeup**: a named source of deadlines that reads its next due time from committed state and runs bounded, idempotent work when that time arrives. The `Wakeups` scheduler runs every wakeup of the object from the one alarm.
+A Cloudflare Durable Object has one native alarm, and `setAlarm` replaces whatever was set before. Because of that, one component owns the alarm in each object, and every other piece of deadline work registers with it. In Streamsy, each unit of deadline work is a **wakeup** that reads its next due time from committed state and runs bounded, idempotent work when that time arrives. The `Wakeups` scheduler drives every wakeup on the object from that single alarm.
 
 In Streamsy, **wake** always refers to a host running code at a scheduled deadline, such as a `Wakeup` or a [`Projection.wakeAt`](/docs/projections/process#timers) timer. A stream of `{ stream, offset }` rows is a [frontier stream](/docs/streams/frontier), not a wake.
 
@@ -11,11 +11,11 @@ In Streamsy, **wake** always refers to a host running code at a scheduled deadli
 
 Three names make up the scheduler. `@streamsy/cloudflare` exports all three, and so does `@streamsy/cloudflare/portable`.
 
-| Name        | What it is                                                                                 |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| `Wakeup`    | One source of deadline work: a `name`, a `next` deadline and a bounded `run`               |
-| `Wakeups`   | The scheduler. It arms the slot at the earliest `next` and runs each due wakeup in a pass  |
-| `AlarmSlot` | The platform timer that `Wakeups` writes: `current`, `arm(at)` and `clear`. One per object |
+| Name        | What it is                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `Wakeup`    | One source of deadline work: a `name`, a `next` deadline, and a bounded `run`               |
+| `Wakeups`   | The scheduler. It arms the slot at the earliest `next` and runs each due wakeup in a pass   |
+| `AlarmSlot` | The platform timer that `Wakeups` writes: `current`, `arm(at)`, and `clear`. One per object |
 
 Who owns the native alarm depends on the host:
 
@@ -26,7 +26,7 @@ Who owns the native alarm depends on the host:
 | [An Alchemy object in shared mode](#shared-mode), the default | Alchemy's callback scheduler. `Wakeups` books its alarm through the `streamsy/wakeups` callback | The callback slot, built by the host                 |
 | [An Alchemy object in exclusive mode](#exclusive-mode)        | `Wakeups`                                                                                       | `alarm: AlarmSlot.native(state.raw.storage)`         |
 
-**Raw `setAlarm` and `deleteAlarm` are not supported in an object that runs `Wakeups`.** Do not call `ctx.storage.setAlarm`, `state.storage.setAlarm`, `deleteAlarm` or their Alchemy equivalents there. A `deleteAlarm` removes the alarm that stream expiry and every other wakeup need. A `setAlarm` time is replaced by the scheduler's own deadline, so the code that set it is not woken. The scheduler repairs the alarm at its next pass or mutating request, so on an idle object a stray write stays until a request arrives. In an Alchemy object in shared mode, a raw write also fights Alchemy's scheduler. Move the work into a wakeup instead.
+**Raw `setAlarm` and `deleteAlarm` are not supported in an object that runs `Wakeups`.** Do not call `ctx.storage.setAlarm`, `state.storage.setAlarm`, `deleteAlarm`, or their Alchemy equivalents there. A `deleteAlarm` removes the alarm that stream expiry and every other wakeup need. A `setAlarm` time is replaced by the scheduler's own deadline, so the code that set it is not woken. The scheduler repairs the alarm at its next pass or mutating request, so on an idle object a stray write stays until a request arrives. In an Alchemy object in shared mode, a raw write also fights Alchemy's scheduler. Move the work into a wakeup instead.
 
 ## Wakeups
 
@@ -63,7 +63,7 @@ When the alarm fires, the scheduler runs one pass, also called an alarm turn, in
 2. Visit each wakeup in registration order, and run every wakeup whose `next` deadline is due.
 3. Reconcile the alarm from every wakeup's new `next` deadline.
 
-Due wakeups run one after another, never in parallel. A slow `run` delays every wakeup after it in the same pass, including stream expiry. Keep each `run` bounded: when it stops at its bound, return `{ more: true }`, and the scheduler arms the next pass at once. When part of the work is slow by nature, such as building a connection, fork it into a scope that the object owns, for example one built in `layer`, and let `run` return. When the forked work changes a deadline, it calls `reconcile`.
+Due wakeups run one after another, never in parallel. A slow `run` delays every wakeup after it in the same pass, including stream expiry. Keep each `run` bounded. When a run stops at its bound, return `{ more: true }`, and the scheduler arms the next pass immediately. If part of the work is slow (such as opening a connection), fork it into a scope owned by the object (for example, one built in `layer`) and let `run` return. Call `reconcile` when the forked work changes a deadline.
 
 Delivery is at least once. If a pass stops after `run` commits changes but before the pass finishes, the next pass runs again, so keep `run` idempotent. Each wakeup has a permit that is not reentrant, so its `run` executes once at a time across alarms and requests. Never call a wakeup's own `run` from inside itself. Cloudflare runs one `alarm()` at a time per object.
 
@@ -91,7 +91,7 @@ export const QueueRoute = HttpRouter.add(
 );
 ```
 
-Writes arm the alarm automatically, whereas a `GET` handler that queues work should call `Wakeups.use((wakeups) => wakeups.touch)` before returning. Streamed response bodies that queue work after the handler returns, and code running outside a request, should call `Wakeups.use((wakeups) => wakeups.reconcile)` directly.
+Writes arm the alarm automatically. In a `GET` handler that queues work, call `Wakeups.use((wakeups) => wakeups.touch)` before returning. In a streamed response body that queues work after the handler returns, or in code running outside a request, call `Wakeups.use((wakeups) => wakeups.reconcile)` directly.
 
 Custom wakeups can also implement `bind(host)` (called once at acquisition) and an optional `changed` callback (notified when a run or failed deadline read updates retry state). `WakeupHost` exposes three effects safe to call inside or outside requests:
 
@@ -161,11 +161,11 @@ export class LeaseObject {
 
 `Host.objectHandlers` from `@streamsy/alchemy/cloudflare` runs the same scheduler in an [Alchemy](/docs/servers/cloudflare#alchemy) Durable Object, in one of two modes. In both modes the object's `alarm` handler runs the wakeup pass.
 
-In a module that an Alchemy stack loads, import `Wakeup`, `Wakeups` and `AlarmSlot` from `@streamsy/cloudflare/portable`. Alchemy imports the Worker module in Node when it plans or deploys, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load.
+In a module that an Alchemy stack loads, import `Wakeup`, `Wakeups`, and `AlarmSlot` from `@streamsy/cloudflare/portable`. Alchemy imports the Worker module in Node when it plans or deploys, and the `@streamsy/cloudflare` root loads `cloudflare:workers`, which Node cannot load.
 
 ### Shared mode
 
-Shared mode is the default: omit the `alarm` option. Alchemy's callback scheduler owns the native alarm. The host registers one Alchemy callback named `streamsy/wakeups`, and `Wakeups` books its next deadline as that callback's job. Your object can register its own callbacks with `Alchemy.makeCallback` beside it, in the same per-instance Effect:
+Shared mode is the default when you omit the `alarm` option. Alchemy's callback scheduler owns the native alarm. The host registers one Alchemy callback named `streamsy/wakeups`, and `Wakeups` books its next deadline as that callback's job. Your object can register its own callbacks with `Alchemy.makeCallback` beside it, in the same per-instance Effect:
 
 ```ts
 declare const sendReminder: (payload: { readonly user: string }) => Effect.Effect<void>;
@@ -199,7 +199,7 @@ export class Streams extends Cloudflare.DurableObject<Streams>()(
 ```
 
 - **Do not use the name `streamsy/wakeups`** for an app callback. Alchemy stores the name with each pending job, so it does not change between Streamsy releases.
-- **The callback only books the time.** Its handler does nothing. Alchemy's bridge calls the object's `alarm` handler after it dispatches the due callbacks, and that handler runs the pass. So the pass also runs on an alarm that fires only for an app callback, and it re-reads every wakeup's deadline.
+- **The callback only books the time.** Its handler does nothing. Alchemy's bridge calls the object's `alarm` handler after it dispatches the due callbacks, and that handler runs the pass. As a result, the pass also runs when an alarm fires only for an app callback and re-reads every wakeup's deadline.
 - **A failed dispatch skips the pass.** If Alchemy's dispatch fails, the bridge does not call `alarm`, and Cloudflare retries the alarm.
 
 ### Exclusive mode
@@ -422,11 +422,11 @@ Read [Projection registry](/docs/projections/registry#registry-on-a-durable-obje
 
 ### Non-durable mode (`durable: false`)
 
-Pass `durable: false` to keep pending marks, backoff, and stops in private memory with the same per-binding isolation. Eviction clears memory state: timers lose their scheduled wake until the next input commit, and interrupted runs wait until their source receives another write.
+Pass `durable: false` to keep pending marks, backoff, and stops in private memory with the same per-binding isolation. Eviction clears memory state. Timers lose their scheduled wake until the next input commit, and interrupted runs wait until their source receives another write.
 
 ## Frontier streams and alarms
 
-A [frontier stream](/docs/streams/frontier) and an alarm serve different roles: a frontier stream is a Durable State stream announcing changed source streams, whereas the alarm is this object's local scheduler. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes frontier rows during alarm turns.
+A [frontier stream](/docs/streams/frontier) and an alarm serve different roles. A frontier stream is a Durable State stream that announces changed source streams, whereas the alarm is this object's local scheduler. Under `ProjectionWakeup.attach`, a `Projection.frontier` binding writes frontier rows during alarm turns.
 
 Pass `triggers: [LocalFrontier]` to `ProjectionWakeup.attach` to schedule bindings from frontier rows on the same object. Each trigger class and its [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker are required services in `layer`. The object's storage layer gives the marker for each stream of its group, and an object link or remote layer does not, so a trigger on another object is a compile error. Use a process host with `Projection.attach` to follow remote trigger streams. If the types pass but the trigger belongs to another `StorageOwner`, acquisition fails with a `RangeError`.
 

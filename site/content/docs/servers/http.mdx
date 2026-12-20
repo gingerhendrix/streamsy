@@ -7,7 +7,7 @@ description: Serve streams over HTTP with @streamsy/http. Http.routes serves the
 
 | Call                                                                                | Serves                                                    | Methods                          |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------- |
-| `Http.routes(group, { access })`                                                    | Every stream in the group, at its own id under a prefix   | By access: read, append, or full |
+| `Http.routes(group, { access })`                                                    | Every stream in the group, at its own ID under a prefix   | By access: read, append, or full |
 | `Http.mount(Stream, path)`                                                          | One stream class at a URL you choose, with decoded params | GET and HEAD                     |
 | `Http.get(path, handler)` with `Http.read(address)` or `Http.value(schema, effect)` | A read you build yourself                                 | GET and HEAD                     |
 
@@ -98,7 +98,7 @@ Every rule allows reads. Requests using a disallowed method receive 405 with an 
 
 | Check                          | Failure status | Details                                                                                      |
 | ------------------------------ | -------------- | -------------------------------------------------------------------------------------------- |
-| Route match and method         | 404 / 405      | Stream ID must match a class in `group`, and `access` must allow the HTTP method             |
+| Route match and method         | 404 or 405     | Stream ID must match a class in `group`, and `access` must allow the HTTP method             |
 | Body size                      | 413            | Request body must not exceed `maxMessageSize`                                                |
 | `PUT` headers and JSON syntax  | 400            | `Stream-TTL`, `Stream-Expires-At`, fork headers, and JSON bodies must be well-formed         |
 | `POST` body and `Content-Type` | 400            | Non-empty bodies require `Content-Type`, and empty bodies require `Stream-Closed: true`      |
@@ -155,13 +155,13 @@ const Opponent = Http.get(
 );
 ```
 
-`mount` and `get` routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`). Every other answer is the one `Http.routes` gives for the same read: an absent stream returns 404, a removed stream 410, an invalid offset 400, and a storage failure 500. Read the [Http routes reference](/docs/reference/http/http) for the complete status catalog.
+`mount` and `get` routes allow `GET` and `HEAD` and reject other methods with 405 (`allow: GET, HEAD`). Invalid parameters fail with 400 (`InvalidParams`). Every other status matches `Http.routes`. An absent stream returns 404, a removed stream returns 410, an invalid offset returns 400, and a storage failure returns 500. Read the [Http routes reference](/docs/reference/http/http) for the complete status catalog.
 
 Registering two routes with the same path shape fails when the Layer builds. Use URL-safe stream segments, because `mount` decodes path parameters whereas `Http.routes` matches raw encoded IDs.
 
 ## Choose a response
 
-A `get` handler is an Effect returning an `HttpServerResponse`. Like `mount`, it only reads: it never creates streams, runs projections, or writes checkpoints.
+A `get` handler is an Effect returning an `HttpServerResponse`. Like `mount`, it only reads. It never creates streams, runs projections, or writes checkpoints.
 
 | Handler                      | Serves                                                                     | Response                              |
 | ---------------------------- | -------------------------------------------------------------------------- | ------------------------------------- |
@@ -267,7 +267,7 @@ Requests without a valid token receive 401 without touching storage. On Cloudfla
 
 ### Auth and request parameters
 
-Path decoding is not authorization: `Http.mount(Events, "/feed/:seat")` serves whichever seat appears in the URL. To restrict access to a caller's own stream, verify credentials in `HttpRouter` middleware and derive the stream address from the authenticated service:
+Path decoding is not authorization. `Http.mount(Events, "/feed/:seat")` serves whichever seat appears in the URL. To restrict access to a caller's own stream, verify credentials in `HttpRouter` middleware and derive the stream address from the authenticated service:
 
 ```ts
 // @include: http-app
@@ -350,7 +350,9 @@ const Cors = HttpRouter.cors({
 export const BrowserApp = Layer.mergeAll(App, Cors);
 ```
 
-`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. `RemoteStreams` in a browser sends `cache-control` on some reads and forks, and the Effect HTTP client adds the trace headers `traceparent` and `b3`. Allow them as above, or turn off trace propagation with `HttpClient.TracerPropagationEnabled`. For read-only routes, `allowedMethods: ["GET", "HEAD", "OPTIONS"]` and `allowedHeaders: ["authorization", "if-none-match"]` (plus `"stream-touch"` if browser clients pass `touch: false`, and the `RemoteStreams` headers above) are enough, with the first six `exposedHeaders`. Without `stream-earliest-offset`, a browser client on another origin reports a [trimmed stream](/docs/streams/trim#before-the-first-trim-in-production) as deleted. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
+`HttpRouter.cors` replaces the default preflight response and attaches CORS headers to every response. `RemoteStreams` in a browser sends `cache-control` on some reads and forks, and the Effect HTTP client adds `traceparent` and `b3`. Allow those headers as shown above, or disable trace propagation with `HttpClient.TracerPropagationEnabled`.
+
+For read-only routes, allow `["GET", "HEAD", "OPTIONS"]` in `allowedMethods` and `["authorization", "if-none-match"]` in `allowedHeaders` (plus `"stream-touch"` when browser clients pass `touch: false`, and the `RemoteStreams` headers above), and expose the first six `exposedHeaders`. Without `stream-earliest-offset`, a cross-origin browser client reports a [trimmed stream](/docs/streams/trim#before-the-first-trim-in-production) as deleted. If your policy also allows `PUT` (`access: "full"`), add `stream-ttl`, `stream-expires-at`, `stream-forked-from`, `stream-fork-offset`, and `stream-fork-sub-offset` to `allowedHeaders`.
 
 ## HttpApiBuilder
 

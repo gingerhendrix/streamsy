@@ -115,27 +115,27 @@ const placeOrder = (orderId: string, amount: number, expectedOffset: Offset) =>
   }).pipe(Effect.catchTag("OffsetMismatch", () => Effect.succeed(undefined)));
 ```
 
-If another writer appends first, `orders.append` fails with `OffsetMismatch`. Because that failure escapes `withTransaction`, the transaction rolls back and the invoice row is not written. Catch expected errors **outside** `withTransaction`—an error caught inside the body commits whatever SQL already ran.
+If another writer appends first, `orders.append` fails with `OffsetMismatch`. Because that failure escapes `withTransaction`, the transaction rolls back and the invoice row is not written. Catch expected errors **outside** `withTransaction`. An error caught inside the body commits whatever SQL already ran.
 
 Transaction rules (these apply to Postgres and MySQL as well):
 
 - **Visibility:** Readers, wakes, and attached projections see changes only after the outer transaction commits. Rollbacks publish nothing.
-- **Nesting on one client:** A nested `withTransaction` on the same `SqlClient` joins the outer transaction without a savepoint; a failure escaping the outer body rolls back the whole transaction.
-- **Separate clients:** A nested owner transaction or stream write on a _different_ `SqlClient` opens an independent transaction that commits separately. Avoid two SQL clients against the same database in nested work—SQLite can hit a busy lock, and Postgres or MySQL can deadlock on row locks.
-- **Durable Objects:** Durable Object clients share the driver's transaction; use only one object's storage per fiber. See [`StorageOwnerApi`](/docs/reference/core/storage#storageownerapi).
+- **Nesting on one client:** A nested `withTransaction` on the same `SqlClient` joins the outer transaction without a savepoint. A failure escaping the outer body rolls back the whole transaction.
+- **Separate clients:** A nested owner transaction or stream write on a _different_ `SqlClient` opens an independent transaction that commits separately. Avoid two SQL clients against the same database in nested work. SQLite can hit a busy lock, and Postgres or MySQL can deadlock on row locks.
+- **Durable Objects:** Durable Object clients share the driver's transaction. Use only one object's storage per fiber. See [`StorageOwnerApi`](/docs/reference/core/storage#storageownerapi).
 - **Do not use `sql.withTransaction`:** Always open transactions with `StorageOwner.withTransaction`. A stream mutation or `withTransaction` call inside a raw `sql.withTransaction` dies.
-- **Retries:** Streamsy automatically retries busy transactions that it opens for a single mutation, but never retries `withTransaction`—if a busy lock fails it with a retryable `StorageFault`, decide whether to retry the whole body.
+- **Retries:** Streamsy automatically retries busy transactions that it opens for a single mutation, but never retries `withTransaction`. If a busy lock fails `withTransaction` with a retryable `StorageFault`, decide whether to retry the whole body.
 
 ## Several processes
 
 | Runtime    | Locking                                                                                        | Processes per file |
 | ---------- | ---------------------------------------------------------------------------------------------- | ------------------ |
-| Bun        | WAL mode, busy timeout `0`; Streamsy retries busy transactions without blocking the event loop | Several            |
-| Node, Deno | WAL mode, driver busy timeout `5 s`; a busy lock blocks the event loop up to 5 s               | One                |
+| Bun        | WAL mode, busy timeout `0`. Streamsy retries busy transactions without blocking the event loop | Several            |
+| Node, Deno | WAL mode, driver busy timeout `5 s`. A busy lock blocks the event loop up to 5 s               | One                |
 
 Configure single-mutation retries with `transactionRetryAttempts` (default `16`) and `transactionRetryDelayMs` (default `25 ms`).
 
-Several Bun processes can share one SQLite file safely: creates, conditional appends, and producer epoch fences hold across processes. Commits in the same process wake readers immediately; commits from another process wake readers within `repairIntervalMs` (default `1 s`). Even on a shared file, keep one projection runner per projection key and one HTTP listener per port.
+Several Bun processes can share one SQLite file safely. Creates, conditional appends, and producer epoch fences hold across processes. Commits in the same process wake readers immediately. Commits from another process wake readers within `repairIntervalMs` (default `1 s`). Even on a shared file, keep one projection runner per projection key and one HTTP listener per port.
 
 ## Projections, State tables, and Views
 
@@ -148,7 +148,7 @@ The SQLite storage Layer gives projections, `StateTable`, and `Views` its `Stora
 
 ### Migrations
 
-Run `View.migrate` and/or `StateTable.migrate` once during host startup before running or attaching bindings. Both are Effects that need the `StorageOwner`: `yield* View.migrate` in a program, or `Layer.effectDiscard(View.migrate)` in a Layer.
+Run `View.migrate`, `StateTable.migrate`, or both once during host startup before running or attaching bindings. Both are Effects that require `StorageOwner`. Run `yield* View.migrate` in a program, or `Layer.effectDiscard(View.migrate)` in a Layer.
 
 - `StateTable.migrate` creates `streamsy_state_heads` and `streamsy_state_rows` with `CREATE TABLE IF NOT EXISTS`.
 - `View.migrate` creates five SQLite tables with `CREATE TABLE IF NOT EXISTS`:
@@ -195,22 +195,22 @@ export const host = Layer.mergeAll(
 ).pipe(Layer.provideMerge(migrate), Layer.provideMerge(storage));
 ```
 
-Follow the [one-writer rule](/docs/projections/checkpoints#one-writer): do not call `Projection.run` or `Projection.follow` on a binding that is already attached. Use `registry.awaitOffset` for read-your-writes; see [Observe attached runners](/docs/projections/registry#observe-attached-runners).
+Follow the [one-writer rule](/docs/projections/checkpoints#one-writer). Do not call `Projection.run` or `Projection.follow` on an attached binding. Use `registry.awaitOffset` for read-your-writes ([Observe attached runners](/docs/projections/registry#observe-attached-runners)).
 
 ### Transaction context
 
-State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), if a circuit runs without an active transaction on the storage owner's client—even if a second client has its own transaction open—the unit dies with a defect, because only a change to the host's layers fixes it:
+State tables and Views write on the storage owner's `SqlClient`, inside the owner's transaction. On any SQL dialect (SQLite, Postgres, or MySQL), running a circuit without an active transaction on the storage owner's client dies with a defect, even if a second client has a transaction open. Only a change to the host's layers fixes it:
 
 > `The Views SQL client is outside the storage owner's transaction`
 
 ## Shrink the file
 
-SQLite keeps the pages that a [trim](/docs/streams/trim), a [compact](/docs/streams/compact) or a `remove` frees, and uses them for later writes. The file does not shrink until you run `VACUUM` on the database. `VACUUM` rewrites the whole file and cannot run in a transaction, so run it when the host is quiet.
+SQLite keeps pages freed by a [trim](/docs/streams/trim), a [compact](/docs/streams/compact), or a `remove` and reuses them for later writes. The file does not shrink until you run `VACUUM` on the database. `VACUUM` rewrites the whole file and cannot run in a transaction, so run it when the host is quiet.
 
 ## Next steps
 
-- [Durable Objects](/docs/storage/durable-objects) — Cloudflare Durable Object SQLite storage
-- [Postgres](/docs/storage/postgres) — shared Postgres databases
-- [MySQL](/docs/storage/mysql) — shared MySQL 8.0.17+ databases
-- [Memory](/docs/storage/memory) — in-memory hosts for tests
-- [Run a process server](/docs/servers/process) — serve your streams over HTTP on Bun, Node, or Deno
+- [Durable Objects](/docs/storage/durable-objects): Cloudflare Durable Object SQLite storage.
+- [Postgres](/docs/storage/postgres): Shared Postgres databases.
+- [MySQL](/docs/storage/mysql): Shared MySQL 8.0.17+ databases.
+- [Memory](/docs/storage/memory): In-memory hosts for tests.
+- [Run a process server](/docs/servers/process): Serve your streams over HTTP on Bun, Node, or Deno.

@@ -59,7 +59,7 @@ export const layer = Layer.effect(
 );
 ```
 
-`adapter` is the `StorageShape`. `layer` builds a `StorageOwner` from it with `buildStorageOwner` from `@streamsy/core/internal`. Each build of `layer` is a new owner with a new id.
+`adapter` is the `StorageShape`. `layer` builds a `StorageOwner` from it with `buildStorageOwner` from `@streamsy/core/internal`. Each build of `layer` is a new owner with a new ID.
 
 | Member                     | Returns                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------- |
@@ -68,7 +68,7 @@ export const layer = Layer.effect(
 | `producer(id, producerId)` | The last accepted producer state                                                      |
 | `mutate(mutation)`         | Applies an ordered set of operations in one transaction                               |
 | `changes(id)`              | A level-triggered stream of change snapshots                                          |
-| `committed`                | A scoped PubSub subscription to stream-id arrays after successful local commits       |
+| `committed`                | A scoped PubSub subscription to stream-ID arrays after successful local commits       |
 | `nextExpiry`               | The earliest indexed deadline                                                         |
 | `capabilities`             | What the adapter can do                                                               |
 
@@ -93,11 +93,11 @@ export const shopStorage = Protocol.bindOwned(
 );
 ```
 
-`shopStorage` provides the stream services of `shop` and their [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) markers, as `MemoryStorage.layer(shop)` does. A host Layer also provides its owner, for projections, state tables, and views. Pipe `shopStorage` through `Layer.provideMerge(layer)` to do the same.
+`shopStorage` provides the stream services of `shop` and their [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) markers, as `MemoryStorage.layer(shop)` does. A host Layer also provides its owner for projections, State tables, and Views. Pipe `shopStorage` through `Layer.provideMerge(layer)` to do the same.
 
 ### Protocol tier
 
-`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over a `StorageOwner`. These read and write any stream id with no codec and no stream class. `Protocol.bindOwned(protocol, group)` then gives one typed service for each stream in the group, with its `Owned` marker. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
+`Protocol.layer(options)` from `@streamsy/core/protocol` is the protocol tier. It provides `StreamsReader` and `StreamsWriter` over a `StorageOwner`. These read and write any stream ID with no codec and no stream class. `Protocol.bindOwned(protocol, group)` then gives one typed service for each stream in the group, with its `Owned` marker. Each shipped storage Layer is built this way, and each storage module also exports `layerProtocol(options)` for the generic pair alone. See [Protocol](/docs/reference/core/protocol).
 
 ## Capabilities
 
@@ -146,11 +146,11 @@ The protocol maps each reason to a typed error. An I/O failure is `StorageFault`
 1. Check that `createdAt` equals `expectedCreatedAt`, or answer `changed`. Then check that the stream is not a fork and has no forks, or answer `forked`.
 2. When the `horizon` of the record already covers `through`, answer `PrefixReplaced` with `removed: 0` and write nothing. `isReplacedThrough` makes this check.
 3. Check that the `horizon` of the record equals `expectedHorizon`, where absent equals absent, or answer `changed`. The caller read it before it planned the head, and every replace that removes a message moves it forward. So this check finds each replace that the plan did not see.
-4. Check that a message is at `through`. When there is none, and the record has no `horizon` and no message is at or below `through`, as at the zero offset, answer `PrefixReplaced` with `removed: 0` and write nothing. Otherwise answer `unknown-offset`. Check that each `Copy` finds its message, or answer `changed`. A `Copy` can name any message at or below `through`, including the messages of an earlier head.
+4. Check that a message exists at `through`. If none exists, the record has no `horizon`, and no message is at or below `through` (such as at the zero offset), return `PrefixReplaced` with `removed: 0` and write nothing. Otherwise return `unknown-offset`. Check that each `Copy` finds its message, or return `changed`. A `Copy` can name any message at or below `through`, including messages from an earlier head.
 5. Store message `k` of `n` at the offset with the sequence before `through` and sub-offset `k`, and the last message at `through`. Each message gets the append time of the message that was at `through`.
-6. Remove the old messages. Set the `horizon` of the stream record to the trim point of `through`, which `trimPoint` gives: the offset with the sequence before `through` and sub-offset 1. It is the same for a head of any size, also of none. Leave the rest of the record as it is, and publish no wake and no commit.
+6. Remove the old messages. Set the stream record's `horizon` to `trimPoint(through)`, which is the offset with the sequence before `through` and sub-offset 1. That value is the same for any head size, including an empty head. Leave the rest of the record as it is, and publish no wake and no commit.
 
-`headOffset`, `trimPoint` and `isReplacedThrough` from `@streamsy/core/internal` give the offsets of the head, the new `horizon` and the check of step 2.
+`headOffset`, `trimPoint`, and `isReplacedThrough` from `@streamsy/core/internal` give the offsets of the head, the new `horizon`, and the check in step 2.
 
 Every trim and compact sets the `horizon`, so a stream that has one was trimmed or compacted. A fork `Create` of such a source answers `forked`.
 
@@ -164,17 +164,17 @@ Each wake carries a `ChangeSnapshot` with `present`, `currentOffset`, `closed`, 
 - A `push` adapter keeps one pending wake for each subscriber.
 - Interrupting the subscriber, or closing the owner, releases the subscription.
 
-`committed` publishes once after the outer transaction commits, with every stream id that the transaction created, appended to, or deleted. A rollback publishes nothing. Hold one scoped `PubSub` and set `committed` to `PubSub.subscribe(feed)`, so the subscription exists when the Effect returns. A caller that wants a `Stream` uses `Stream.fromSubscription`. Subscribers get no replay, and writes by other processes do not appear. Attached projections read `committed`. Readers read the coalesced `changes(id)`.
+`committed` publishes once after the outer transaction commits, with every stream ID that the transaction created, appended to, or deleted. A rollback publishes nothing. Hold one scoped `PubSub` and set `committed` to `PubSub.subscribe(feed)`, so the subscription exists when the Effect returns. A caller that wants a `Stream` uses `Stream.fromSubscription`. Subscribers get no replay, and writes by other processes do not appear. Attached projections read `committed`. Readers read the coalesced `changes(id)`.
 
 ## Forks and expiry
 
-A `chain` adapter stores the source id and fork offset, so a child read can join the source prefix. A removed source with live children is soft-deleted until the last child goes.
+A `chain` adapter stores the source ID and fork offset, so a child read can join the source prefix. A removed source with live children is soft-deleted until the last child goes.
 
 An `indexed` adapter stores each deadline. An expiry delete carries the deadline it saw. After `expiry-mismatch`, the next `nextExpiry` must move past that deadline.
 
 ## Storage owner
 
-An adapter's Layer provides one `StorageOwner`, and `Protocol.layer` over it gives the streams. `buildStorageOwner` from `@streamsy/core/internal` is the one constructor of an owner. Each call is a new owner with a new id, prefixed with `label`. It takes these parts:
+An adapter's Layer provides one `StorageOwner`, and `Protocol.layer` over it gives the streams. `buildStorageOwner` from `@streamsy/core/internal` is the one constructor of an owner. Each call is a new owner with a new ID, prefixed with `label`. It takes these parts:
 
 | Part              | Used by                                                             | Does                                                                                                |
 | ----------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -220,13 +220,13 @@ The contract tests check the `StorageShape` members against the capabilities tha
 
 ## Shipped adapters
 
-| Capability    | Memory    | Constrained memory | `SqlStorage` / `BunStorage` | Durable Object SQLite         |
-| ------------- | --------- | ------------------ | --------------------------- | ----------------------------- |
-| `fork`        | `chain`   | `copy`             | `chain`                     | `chain`                       |
-| `atomicScope` | `store`   | `stream`           | `store`                     | `store`                       |
-| `wake`        | `push`    | `poll`             | `push` with repair          | `push` with repair            |
-| `expiryIndex` | `indexed` | `lazy`             | `indexed`                   | `indexed`, swept by the alarm |
+| Capability    | Memory    | Constrained memory | `SqlStorage` and `BunStorage` | Durable Object SQLite         |
+| ------------- | --------- | ------------------ | ----------------------------- | ----------------------------- |
+| `fork`        | `chain`   | `copy`             | `chain`                       | `chain`                       |
+| `atomicScope` | `store`   | `stream`           | `store`                       | `store`                       |
+| `wake`        | `push`    | `poll`             | `push` with repair            | `push` with repair            |
+| `expiryIndex` | `indexed` | `lazy`             | `indexed`                     | `indexed`, swept by the alarm |
 
 ## Projection storage
 
-A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. Projections with `transaction: true` need no checkpoint Layer: they read and write their checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom checkpoint storage](/docs/projections/guarantees#custom-checkpoint-storage) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).
+A custom checkpoint Layer can implement `EncodedStore` and call `fromStore` from `@streamsy/projection/checkpoint`. The record holds the encoded state and offsets. Projections with `transaction: true` need no checkpoint Layer. They read and write their checkpoint through the records of the `StorageOwner`, in the owner's transaction. See [Custom checkpoint storage](/docs/projections/guarantees#custom-checkpoint-storage) and [`CheckpointStore`](/docs/reference/projection/checkpoint-store).

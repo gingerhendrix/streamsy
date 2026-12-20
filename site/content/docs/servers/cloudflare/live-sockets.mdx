@@ -3,7 +3,7 @@ title: Follow streams over WebSockets
 description: Let live stream readers connect over hibernatable WebSockets so idle Cloudflare Durable Objects can hibernate between commits.
 ---
 
-A long-poll or SSE reader keeps an HTTP request open on a Durable Object, preventing hibernation and accruing duration charges while the reader waits. With `live=websocket`, the object accepts the socket using Cloudflare's WebSocket Hibernation API instead. Between commits the platform can evict the object while sockets remain open, and the next commit wakes the object to push new messages.
+A long-poll or SSE reader keeps an HTTP request open on a Durable Object. That open request prevents hibernation and accrues duration charges while the reader waits. With `live=websocket`, the object accepts the socket using Cloudflare's WebSocket Hibernation API instead. Between commits the platform can evict the object while sockets remain open, and the next commit wakes the object to push new messages.
 
 `live=websocket` is a Streamsy extension to Durable Streams HTTP. Standard Durable Streams clients do not open WebSockets, and any host that does not enable live sockets returns 426 so clients fall back to long polling.
 
@@ -33,7 +33,9 @@ export class StreamsObject extends StreamsyObject.make<Env, Streamsy.Services<ty
 export default router<Env>({ prefix: "/streams", namespace: (env) => env.STREAMS });
 ```
 
-Match `live.websocket.prefix` to the `Http.routes` prefix so the object can extract stream IDs from upgrade URLs. With the default `/` prefix, pass `live: { websocket: true }`. If the prefixes differ, the ID taken from the upgrade URL names no stream on the object. The object then refuses the upgrade with 426 and logs an error, and the client reads with long-poll. The check cannot see the mismatch when the object also holds a stream whose name is the route prefix followed by the stream name, such as `streams/notes`. That socket is accepted, and commits to the stream it reads do not wake it. A commit to the stream with the longer name, such as `streams/notes`, can wake it instead. The Worker `router` forwards WebSocket upgrades automatically.
+Match `live.websocket.prefix` to the `Http.routes` prefix so the object can extract stream IDs from upgrade URLs. With the default `/` prefix, pass `live: { websocket: true }`. The Worker `router` forwards WebSocket upgrades automatically.
+
+If the two prefixes differ, the ID extracted from the upgrade URL does not match the stream on the object. The object logs an error and refuses the upgrade with 426, and the client falls back to long polling. One edge case escapes that check. If the object also holds a stream whose ID includes the prefix (for example `streams/notes` alongside `notes`), the upgrade succeeds. Commits to `notes` then fail to wake the socket, while commits to `streams/notes` wake it instead.
 
 The object auto-responds to client `"ping"` frames with `"pong"` without waking from hibernation. Set your Worker's `compatibility_date` to `2026-04-07` or later so the runtime handles WebSocket close frames automatically.
 
@@ -66,7 +68,7 @@ const remote = RemoteStreams.layer(shop, {
 - On `4400`, it fails the read with a `TransportFault` that is not retryable.
 - On any other close, it fails the read with a retryable `TransportFault`. `follow` reconnects from its offset.
 
-When the upgrade fails, for example on a host or object without live sockets, the client reads that stream with long-poll for 5 minutes and logs a warning. For headers on the handshake and the constructor for each runtime, see [Live reads over WebSockets](/docs/servers/remote#live-reads-over-websockets).
+When the upgrade fails (for example on a host or object without live sockets), the client logs a warning and falls back to long polling for that stream for 5 minutes. For headers on the handshake and the constructor for each runtime, see [Live reads over WebSockets](/docs/servers/remote#live-reads-over-websockets).
 
 ## Connect a reader
 
@@ -155,11 +157,11 @@ Use HTTP for initial catch-up so caches and ETags can serve historical pages, an
 
 ## What keeps an object awake
 
-A Durable Object hibernates only when nothing is in progress. Live sockets never park a fiber or start a timer, whereas open long-poll or SSE requests, `waitUntil` promises, or pending Effect `sleep` / `timeout` fibers in your own layers or wakeups keep the object in memory.
+A Durable Object hibernates only when nothing is in progress. Live sockets never park a fiber or start a timer, whereas open long-poll or SSE requests, `waitUntil` promises, or pending Effect `sleep` or `timeout` fibers in your own layers or wakeups keep the object in memory.
 
 ## Other hosts
 
-Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling. `RemoteStreams` with `live: "websocket"` reads these hosts with long-poll, so the same client works in local development.
+Only `StreamsyObject.make` from `@streamsy/cloudflare` supports `live=websocket`. Bun, Node, Deno, Alchemy's `objectHandlers`, and `StreamsyObject` classes without `live` enabled return `426 Upgrade Required` so clients fall back to long polling. `RemoteStreams` with `live: "websocket"` falls back to long polling on these hosts, so the same client works in local development.
 
 ## Next steps
 
