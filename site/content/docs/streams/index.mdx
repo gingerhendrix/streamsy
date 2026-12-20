@@ -17,15 +17,15 @@ bun add @streamsy/core effect
 
 Five building blocks cover every stream workflow:
 
-- **Stream class:** A typed Effect service declared with one of the `Streamsy` factories (`json`, `bytes`, `state`, or `custom`, or with `Frontier.stream`). Each class owns a path template and an item codec. Read [Declare streams](/docs/streams/declare#factories) to choose the right factory.
-- **Group:** A collection of stream classes built with `Streamsy.group(...)`. The group checks at startup that no two route templates overlap, and lets a single storage or remote Layer provide every stream service together.
-- **Stream handle:** The object that runs operations on one stream (`Streamsy.StreamHandle`). Yielding a singleton stream class returns a `Streamsy.StreamSingleton` whose `singleton` property is the handle. Yielding a parameterized stream class returns a `Streamsy.StreamFamily` whose `at(params)` method returns a handle for one concrete stream.
+- **Stream class:** A typed Effect service declared with a `Streamsy` factory (`json`, `bytes`, `state`, or `custom`) or with `Frontier.stream`. Each class owns a path template and an item codec. Read [Declare streams](/docs/streams/declare#factories) to choose the right factory.
+- **Group:** A collection of stream classes built with `Streamsy.group(...)`. It checks at construction time that no two route templates overlap, and a single storage or remote Layer provides every stream service in the group.
+- **Stream handle:** The object that runs operations on one stream (`Streamsy.StreamHandle`). Yielding a singleton stream class returns a `Streamsy.StreamSingleton` whose `singleton` property is the handle. Yielding a parameterized stream class returns a `Streamsy.StreamFamily` whose `at(params)` method returns a handle for one stream.
 - **Opaque offsets:** Every message has a branded string `Offset` that sorts in write order within its stream. Every read and write returns the current tail offset, which you pass back as `offset` to resume reading or as `expectedOffset` for optimistic concurrency.
 - **Typed rejections and faults:** Expected protocol rejections (such as `StreamNotFound`, `StreamClosed`, or `OffsetMismatch`) fail the Effect with a tagged error scoped to the options you passed. Infrastructure or codec failures (`StorageFault`, `TransportFault`, `EncodeFault`, `DecodeFault`, and `InvalidStreamParams`) fail as faults.
 
 ## Quick example
 
-This program declares a singleton JSON stream (`Notes`) and a parameterized JSON stream (`Drafts`), groups them on an in-memory host, creates both streams, appends items, and reads them back:
+This program declares a singleton JSON stream (`Notes`) and a parameterized JSON stream (`Drafts`) and groups them on an in-memory host. It then creates both streams, appends items, and reads them back:
 
 ```ts
 import { Effect, Schema } from "effect";
@@ -65,7 +65,7 @@ Swap `MemoryStorage.layer(app)` for SQLite, Postgres, MySQL, Durable Object stor
 
 ## Specialized stream kinds
 
-Beyond plain JSON and byte logs, `@streamsy/core` includes three specialized stream kinds built on the same handle model:
+In addition to JSON and byte streams, `@streamsy/core` includes three specialized stream kinds that use the same handle API:
 
 - **[Durable State streams](/docs/streams/durable-state):** Keyed row upserts, deletes, and control messages for replicated tables, Views, and browser sync.
 - **[Frontier streams](/docs/streams/frontier):** A Durable State stream of source-stream tails so one reader can follow changes across an entire family of streams.

@@ -3,7 +3,7 @@ title: Create and fork
 description: Create a stream with optional expiry rules, fork a child stream from a prefix of a source, and remove streams safely.
 ---
 
-Call `create` before appending to or reading a new stream: because `create` is idempotent when called with matching options, startup code can call it safely on every boot. Call `fork` on a parameterized stream handle to branch a child stream from a prefix of an existing source in the same class, such as cloning a draft or starting a replay experiment.
+Call `create` before appending to or reading a new stream. Because `create` is idempotent with matching options, startup code can call it on every boot. To branch a child stream from a prefix of an existing stream in the same class (for example to clone a draft or start a replay experiment), call `fork` on a parameterized stream handle.
 
 For full signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`CreateOptions`](/docs/reference/core/options-and-results#createoptions).
 
@@ -44,7 +44,7 @@ Both results return `offset`, `contentType`, and `closed`.
 
 `initialData` accepts raw bytes and bypasses the class codec. For JSON streams, pass the bytes of a JSON array (each element becomes one message) or a single JSON value (one message). Streamsy checks JSON syntax on creation and fails with [`InvalidCreateRequest`](/docs/reference/core/errors#invalidcreaterequest) on invalid JSON, then decodes items during [typed reads](/docs/streams/read#errors). Byte streams store `initialData` as one message.
 
-To return `Exists`, a repeated `create` must match the stored stream's `ttlSeconds`, `expiresAt`, `closed`, and fork options exactly (an omitted option counts as different, and `initialData` is ignored on `Exists`). Otherwise `create` fails with `CreateConflict`:
+A repeated `create` returns `Exists` only when `ttlSeconds`, `expiresAt`, `closed`, and fork options match the stored stream exactly. An omitted option counts as different, and `Exists` ignores `initialData`. Otherwise `create` fails with `CreateConflict`:
 
 - `reason: "config-mismatch"` when a stream already exists at that ID with different options.
 - `reason: "soft-deleted"` when the ID belongs to a removed stream still referenced by active forks.
@@ -57,11 +57,11 @@ A stream with `ttlSeconds` expires `ttlSeconds` after creation, its last append,
 
 Set at most one of `ttlSeconds` or `expiresAt`. Setting both (even with `ttlSeconds: 0`) or passing an `expiresAt` string that `DateTime.make` cannot parse fails with `InvalidCreateRequest` before reaching storage or sending an HTTP request.
 
-The protocol checks expiry lazily on every request to that ID and deletes an expired stream before executing the call: `head`, `read`, `append`, and `remove` then fail with `StreamNotFound`, while `create` makes a fresh stream. Calls on an expired stream still used by forks fail with `StreamGone` ([Remove](#remove)).
+The protocol checks expiry lazily on every request to that ID and deletes an expired stream before running the operation. `head`, `read`, `append`, and `remove` then fail with `StreamNotFound`, and `create` starts a fresh stream. If active forks still reference the expired stream, calls to its ID fail with `StreamGone` ([Remove](#remove)).
 
 On Cloudflare Durable Objects, the object alarm sweeps expired streams at their deadline. Other hosts have no automatic sweeper, so expired streams remain on disk until accessed or until your server runs `Protocol.expireDue()` ([Run a process server](/docs/servers/process)).
 
-Projection reads pass `touch: false`, so a projection observes an expiring input and does not keep it alive. When an expiring input runs out, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound` (or `HistoryUnavailable` when active forks keep it soft-deleted), and a [pinned write path](/docs/projections/guarantees#guarantees) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
+Projection reads pass `touch: false`, so a projection observes an expiring input without keeping it alive. When an expiring input runs out, a checkpointed projection without an unfinished pinned unit processes one final `gone` unit and forgets the binding ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs)). An uncheckpointed projection fails with `InputNotFound`, or `HistoryUnavailable` if active forks keep the stream soft-deleted. A [pinned write path](/docs/projections/guarantees#guarantees) whose saved input range expired fails with `RangeUnreproducible` ([Faults](/docs/projections/checkpoints#faults)).
 
 ## Fork
 
@@ -87,14 +87,14 @@ const branch = Effect.gen(function* () {
 
 `drafts.at(child).fork(source, options?)` accepts the source stream's parameters and inherits the class's content type. By default the child includes every message up to the source's current tail. Passing `forkOffset` stops at and includes that message, and passing `"-1"` starts the child empty.
 
-| Option          | Effect                                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `forkOffset`    | Last source offset included in the child, or `"-1"` for none (defaults to the source's current tail)                              |
-| `forkSubOffset` | Partial prefix of the next source message: counts messages for JSON streams, bytes otherwise (requires `forkOffset` when above 0) |
-| `ttlSeconds`    | Same as `create` (when both `ttlSeconds` and `expiresAt` are omitted, the child inherits the source's expiry configuration)       |
-| `expiresAt`     | Same as `create`                                                                                                                  |
-| `closed`        | Same as `create`                                                                                                                  |
-| `initialData`   | Raw messages appended immediately after the forked prefix, same as `create`                                                       |
+| Option          | Effect                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `forkOffset`    | Last source offset included in the child, or `"-1"` for none (defaults to the source's current tail)                                 |
+| `forkSubOffset` | Partial prefix of the next source message (message count for JSON streams, byte count otherwise). Requires `forkOffset` when above 0 |
+| `ttlSeconds`    | Same as `create` (when both `ttlSeconds` and `expiresAt` are omitted, the child inherits the source's expiry configuration)          |
+| `expiresAt`     | Same as `create`                                                                                                                     |
+| `closed`        | Same as `create`                                                                                                                     |
+| `initialData`   | Raw messages appended immediately after the forked prefix, same as `create`                                                          |
 
 `fork` returns a `CreateResult`, succeeding with `Exists` when repeated with identical child, source, and options ([Durable Streams Fork](https://durablestreams.com/fork)).
 
@@ -119,7 +119,7 @@ Forks cannot cross storage Layers. On Cloudflare, the source and child must live
 
 ## Remove
 
-`remove()` deletes the stream and its messages so later operations fail with `StreamNotFound`. If active forks still reference a shared prefix, storage keeps the prefix alive and marks the source soft-deleted: calls to the source ID fail with `StreamGone`, `create` fails with `CreateConflict` (`reason: "soft-deleted"`), and storage reclaims the data once the last fork is removed. Under `constrained: true`, forks copy their prefix, so `remove` deletes the source immediately.
+`remove()` deletes the stream and its messages so later operations fail with `StreamNotFound`. If active forks still reference a shared prefix, storage keeps that prefix alive and marks the source soft-deleted. Calls to the source ID fail with `StreamGone`, and `create` fails with `CreateConflict` (`reason: "soft-deleted"`). Storage reclaims the prefix once the last fork is removed. Under `constrained: true`, forks copy their prefix, so `remove` deletes the source immediately.
 
 | Error                 | Cause                                                                       |
 | --------------------- | --------------------------------------------------------------------------- |
@@ -128,7 +128,7 @@ Forks cannot cross storage Layers. On Cloudflare, the source and child must live
 | `StreamBusy`          | Remote Layer only: the server answered 503 (retry later)                    |
 | `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID |
 
-Never reuse a stream ID after removal or expiry. A new stream created under the same ID restarts at the first offset, causing readers with saved offsets to skip new messages and projections to stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
+Never reuse a stream ID after removal or expiry. A new stream under the same ID restarts at the first offset. Readers with saved offsets then skip new messages, and projections stop with `HistoryUnavailable` until the new tail passes their checkpoint. Always allocate a fresh ID for a new stream.
 
 To expose create, fork, and remove over HTTP, mount the group with `access: "full"` using [`Http.routes`](/docs/servers/http#the-protocol-routes). For exact `PUT` and `DELETE` headers, status codes, and remote error mapping, check [Create, fork, and remove over HTTP](/docs/reference/http/protocol#create-fork-and-remove).
 

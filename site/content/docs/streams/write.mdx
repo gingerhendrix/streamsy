@@ -3,7 +3,7 @@ title: Write
 description: Append items as one atomic write, close a stream, retry safely with a producer position, and fence writers conditionally with decide or expectedOffset.
 ---
 
-A stream handle writes to the single stream it targets: read `singleton` from the service of a singleton class, or call `at(params)` on the service of a parameterized class. Every `append` encodes its items with the class codec and writes them as one atomic operation. For full method signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
+A stream handle writes to one stream. Read `singleton` from the service of a singleton class, or call `at(params)` on the service of a parameterized class. Every `append` encodes its items with the class codec and writes them as one atomic operation. For full method signatures and option types, check [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) and [`AppendCallOptions`](/docs/reference/core/options-and-results#appendcalloptions).
 
 ## Append
 
@@ -41,7 +41,7 @@ Both results include `offset` and `closed`, where `closed` is `true` if the stre
 | `expectedOffset` | Appends only when the current tail equals this offset, or with `"-1"` only when nothing was ever appended ([Conditional writes](#conditional-writes)) |
 | `seq`            | A writer sequence string that must sort strictly after the previous `seq` in string order                                                             |
 
-TypeScript requires at least one item in `items` unless `close: true` is set. JSON streams store each item as its own message and preserve item boundaries on reads, whereas byte streams concatenate one append into one message and die with a `RangeError` on any empty `Uint8Array` ([Byte streams](/docs/streams/declare#byte-streams)).
+TypeScript requires at least one item in `items` unless `close: true` is set. JSON streams store each item as its own message and preserve item boundaries on reads. Byte streams concatenate all items of one append into a single message and die with a `RangeError` on an empty `Uint8Array` ([Byte streams](/docs/streams/declare#byte-streams)).
 
 Every append resets the TTL of an expiring stream ([Expiry](/docs/streams/create#expiry)). For keyed row updates on a Durable State stream, use [`DurableState.changes`](/docs/streams/durable-state#write-changes).
 
@@ -60,7 +60,7 @@ const close = Effect.flatMap(Notes, (notes) => notes.singleton.append([], { clos
 
 Passing `close: true` with an empty array closes the stream without writing messages. Passing items alongside `close: true` writes the final items and closes the stream atomically. Repeating a close-only append on an already closed stream succeeds with `Appended`.
 
-Any subsequent append carrying items fails with `StreamClosed`, whose `offset` is the closed tail. Existing readers keep working, and [`follow`](/docs/streams/read#follow) finishes cleanly after delivering the final batch with `closed: true`.
+Any later append carrying items fails with `StreamClosed`, which carries the closed tail in `offset`. Existing readers keep working, and [`follow`](/docs/streams/read#follow) finishes cleanly after delivering the final batch with `closed: true`.
 
 ## Producer retries
 
@@ -102,7 +102,7 @@ Each stream tracks the latest epoch and `producerSeq` for every `producerId`:
 
 Sending a higher epoch with `producerSeq` above 0 dies with `InvalidEpochSeq`. Producer deduplication runs before other checks, so retrying an append that closed the stream still answers `Duplicate`. A `Duplicate` result returns the current stream tail as `offset` and the highest accepted `producerEpoch` and `producerSeq` (which can exceed the resent `producerSeq`).
 
-To fence an old writer when handing off a `producerId`, start the replacement writer at a higher epoch with `producerSeq: 0`. Streamsy does not assign epochs, so a writer that cannot deterministically rebuild its batch after a crash must persist the items alongside their position before appending ([`Producer.next`](/docs/reference/core/producer#producernext), [PROTOCOL.md section 5.2.1](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md#521-idempotent-producers)).
+To fence an old writer when handing off a `producerId`, start the replacement writer at a higher epoch with `producerSeq: 0`. Streamsy does not assign epochs. If a writer cannot rebuild its batch deterministically after a crash, persist the items alongside their producer position before appending ([`Producer.next`](/docs/reference/core/producer#producernext), [PROTOCOL.md section 5.2.1](https://github.com/durable-streams/durable-streams/blob/main/PROTOCOL.md#521-idempotent-producers)).
 
 ## Conditional writes
 
@@ -153,7 +153,7 @@ One `decide` call runs these steps:
 
 1. Folds the stream from the start using `initial` and `fold`.
 2. Calls `spec.decide(state, { offset })` with the folded state and tail offset. `spec.decide` must not write or mutate `state`.
-3. Returns `{ value, offset, appended: false }` immediately without checking the tail if `items` is empty.
+3. If `items` is empty, returns `{ value, offset, appended: false }` immediately without checking the tail.
 4. Appends `items` with `expectedOffset: offset` and returns `{ value, offset: newTail, appended: true }`.
 5. If its own append fails with `OffsetMismatch`, folds only the newly arrived items onto the existing state and repeats from step 2.
 
@@ -186,7 +186,7 @@ const reserveManual = (sku: string) =>
 
 ## Errors
 
-`append` fails with `AppendFailure<O>` scoped to its options `O`: `OffsetMismatch` appears only when `expectedOffset` is passed, and `StaleEpoch` and `ProducerGap` appear only when `producer` is passed. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or any error from `spec.decide`.
+`append` fails with `AppendFailure<O>`, scoped to the options `O` you pass. `OffsetMismatch` appears only when you pass `expectedOffset`, and `StaleEpoch` and `ProducerGap` appear only when you pass `producer`. `decide` fails with `ReadFailure`, `AppendFailure<{ expectedOffset: Offset }>`, or any error from `spec.decide`.
 
 | `_tag`                | Cause                                                                                                                  |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -204,7 +204,7 @@ const reserveManual = (sku: string) =>
 | `TransportFault`      | The remote Layer could not send a request or read the response                                                         |
 | `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                                            |
 
-Because typed handles send the class's content type, a content-type `AppendConflict` indicates an untyped writer created the stream with another content type ([What the server checks](/docs/servers/http#what-the-server-checks)).
+Because typed handles always send the class's content type, a content-type `AppendConflict` means an untyped writer created the stream with a different content type ([What the server checks](/docs/servers/http#what-the-server-checks)).
 
 Caller bugs die as defects instead of typed failures: `InvalidAppendRequest` (empty items without `close: true`), `InvalidEpochSeq` (higher epoch with non-zero `producerSeq`), rejections ruled out by the options, and `RangeError` for an empty `Uint8Array`. Low-level `StreamsWriter` keeps every rejection typed ([`AppendError`](/docs/reference/core/errors#appenderror)).
 

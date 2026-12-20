@@ -1,13 +1,13 @@
 ---
 title: Compact
-description: Replace the old messages of a Durable State stream with a snapshot of its rows, so the stream stays small and every reader still gets the right rows.
+description: Replace old messages of a Durable State stream with a snapshot of its live rows, so the stream stays small and every reader still gets the same rows.
 ---
 
-A Durable State stream keeps every change to every row. `compact` removes the messages up to an offset that you choose, and stores a snapshot of the rows at that offset in their place. The stream then holds one message for each live row, plus the messages after the offset.
+A Durable State stream keeps every change to every row. `compact` removes messages up to an offset you choose and stores a snapshot of the live rows at that offset in their place. The stream then holds one message per live row plus any messages written after that offset.
 
 The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has this `compact`. The handles of JSON and byte streams have [`trim` and a `compact` with a `replace` function](/docs/streams/trim).
 
-**Before the first compact, read [Before the first compact in production](#before-the-first-compact-in-production).** A reader that is behind the cut gets the error `OffsetGone`, as after a trim, and an older client takes that for a deleted stream.
+**Before the first compact, read [Before the first compact in production](#before-the-first-compact-in-production).** Any reader behind the cut fails with `OffsetGone`, which older clients mistake for a deleted stream.
 
 ## Compact a stream
 
@@ -28,15 +28,15 @@ const compactWorkspace = (workspaceId: string) =>
   });
 ```
 
-`through` is the last message to remove. It must be the offset of a message in the stream: a tail from `head`, the `offset` of an append or of a read batch, or the offset of an item in a projection. Streamsy has no rule for the age of a message, so your application chooses the offset and decides when to run the job.
+`through` is the last message to remove. It must be the offset of a message in the stream, such as a tail from `head`, the `offset` of an append or read batch, or an item offset in a projection. Streamsy does not track message age, so your application chooses the offset and decides when to run the job.
 
 `removed` counts the messages that were removed, including an earlier snapshot. When an earlier compact already covers `through`, `compact` removes nothing and succeeds with `removed: 0`, so you can repeat a call safely.
 
-Appends can continue while a compact runs. The tail, the `closed` state and the expiry of the stream do not change, and a compact does not wake live readers.
+Appends can continue while a compact runs. The tail, closed state, and expiry of the stream do not change, and a compact does not wake live readers.
 
 ## What readers see
 
-A compact sets the trim point of the stream, as a [trim](/docs/streams/trim#what-readers-see) does. The trim point is the first message of the snapshot. Every reader follows the same rule after any trim or compact: a cursor below the trim point gets `OffsetGone`, and a read from `"-1"` gets the snapshot and then the newer messages.
+A compact sets the trim point of the stream, just as a [trim](/docs/streams/trim#what-readers-see) does. The trim point is the first message of the snapshot. Every reader follows the same rule after any trim or compact. A cursor below the trim point fails with `OffsetGone`, and a read from `"-1"` receives the snapshot followed by the newer messages.
 
 | Reader                                                                   | What it gets                                                                                                        |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -54,25 +54,25 @@ A `StateTable` that was behind `through` clears its rows and applies the snapsho
 
 Three things in the old messages do not survive:
 
-- **`txid`:** The snapshot copies the last upsert of each live row byte for byte, with its headers. So a `txid` survives only for the last write of each live row. The `txid` of an earlier write, or of a delete, is gone. Do not wait for a `txid` that a compact can have removed.
-- **The number of changes:** A projection that was behind `through` stops by default. With `onOffsetGone: "restart"`, a handler that counts changes, and does not keep rows, sees the rows of the snapshot as new upserts. Let such a projection pass `through` before you compact.
-- **Deletes:** The snapshot holds only live rows. A reader that keeps rows drops the deleted ones at the `reset`, but a [trigger](/docs/projections/attach#trigger-streams) keeps no rows and skips the `reset`. If a trigger was behind `through`, it does not see the delete of a removed source, so it does not request the run that clears the outputs of that source. Let every trigger that reads a frontier stream pass `through` before you compact that stream.
+- **`txid`:** The snapshot copies the last upsert of each live row byte for byte, including its headers. Only the `txid` of the last write to each live row survives. The `txid` of an earlier write or a delete is lost, so do not wait for a `txid` that a compact can remove.
+- **The number of changes:** A projection behind `through` stops by default. With `onOffsetGone: "restart"`, a handler that counts changes without keeping rows sees the snapshot's rows as new upserts. Let such a projection pass `through` before compacting.
+- **Deletes:** The snapshot holds only live rows. A reader that keeps rows drops deleted ones at the `reset`, whereas a [trigger](/docs/projections/attach#trigger-streams) keeps no rows and skips the `reset`. If a trigger is behind `through`, it misses the delete of a removed source and does not request the run that clears that source's outputs. Let every trigger reading a frontier stream pass `through` before compacting that stream.
 
-A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop partway through a unit. If you compact the messages of that unit before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). A unit that starts at an offset finds the compact through `OffsetGone`. A unit that starts at `"-1"` finds it through the trim point that the pin keeps. The limit is such a unit on an input over `RemoteStreams`, which carries no trim point: there a retry can read the snapshot in place of the old messages. Run pinned projections past `through` before you compact.
+A projection on a [pinned path](/docs/projections/guarantees#guarantees) can stop partway through a unit. If you compact that unit's messages before it settles, the retry fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults). A unit starting at an offset detects the compact through `OffsetGone`, and a unit starting at `"-1"` detects it through the trim point saved in its pin. One exception applies when the input is read over `RemoteStreams`, which carries no trim point. On a remote input, a retry of a unit starting at `"-1"` can read the snapshot instead of the original messages. Let pinned projections pass `through` before compacting.
 
 ## Before the first compact in production
 
-- **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first compact, of a State stream too, and not only before the first trim. A `@streamsy/sync` client needs the version that starts again from `"-1"` on it and drops optimistic writes at a snapshot. An older client that is behind the compact reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
+- **Update every client first.** Before compacting any State stream, upgrade every client to a Streamsy version that handles `OffsetGone`. A `@streamsy/sync` client must also be on a version that restarts from `"-1"` on `OffsetGone` and drops optimistic writes on a snapshot. Older clients behind the compact report HTTP `410` as `StreamGone`, as if the stream were deleted. Clients in other languages must read the [`stream-earliest-offset`](/docs/reference/http/protocol#read) header.
 - **Expose `stream-earliest-offset` to browsers.** If a browser on another origin reads the stream, add this header to the `exposedHeaders` of your [CORS policy](/docs/servers/http#browsers-and-cors), as for a [trim](/docs/streams/trim#before-the-first-trim-in-production).
 - **Update every process that opens the database first.** The trim point needs a new [storage schema version](/docs/reference/storage/sql-storage#sqlstoragelayer). An older Streamsy version refuses to open the upgraded database.
-- **Let projections pass `through`.** A projection input that is behind the compact stops with `HistoryUnavailable` unless it restarts.
+- **Let projections pass `through`.** A projection input behind the compact stops with `HistoryUnavailable` unless it restarts.
 - **SQLite files:** SQLite keeps the freed pages for later writes, so the database file does not shrink. Run `VACUUM` on the database after a large compact to shrink it. `VACUUM` rewrites the whole file and cannot run in a transaction.
 - **Postgres:** The compact finds the messages to copy through an index when the table has statistics. Run `ANALYZE` after a large import and before the first compact.
 - **Durable Objects:** Compact in steps of about 100,000 messages and keep a stream under about 300,000 live rows, so the plan and transaction stay within a Durable Object's CPU and memory limits.
 
 ## Forks
 
-A stream that has a fork, or is one, cannot be compacted, and `compact` fails with `InvalidTrimRequest`. The reverse also holds: a `fork` of a compacted stream fails with `CreateConflict`, with no `reason`.
+You cannot compact a fork or a stream that has forks. Calling `compact` on either fails with `InvalidTrimRequest`. Forking a compacted stream also fails, with `CreateConflict` and no `reason`.
 
 ## Errors
 
@@ -92,7 +92,7 @@ A stream that has a fork, or is one, cannot be compacted, and `compact` fails wi
 
 ## Next steps
 
-- [Trim](/docs/streams/trim): Remove the old messages of a JSON or bytes stream.
+- [Trim](/docs/streams/trim): Remove old messages from a JSON or byte stream.
 - [Durable State streams](/docs/streams/durable-state): Declare rows, write changes, and fold them.
 - [Choose storage](/docs/storage): Every Streamsy storage host supports `compact`.
 - [`Streamsy.StateOperations`](/docs/reference/core/streamsy#streamsystateoperations): The signature of `compact`.
