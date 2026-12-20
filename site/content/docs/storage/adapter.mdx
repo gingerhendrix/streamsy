@@ -68,7 +68,7 @@ export const layer = Layer.effect(
 | `producer(id, producerId)` | The last accepted producer state                                                      |
 | `mutate(mutation)`         | Applies an ordered set of operations in one transaction                               |
 | `changes(id)`              | A level-triggered stream of change snapshots                                          |
-| `committed`                | A scoped PubSub subscription to stream-ID arrays after successful local commits       |
+| `committed`                | A scoped PubSub subscription to arrays of stream IDs after successful local commits   |
 | `nextExpiry`               | The earliest indexed deadline                                                         |
 | `capabilities`             | What the adapter can do                                                               |
 
@@ -192,7 +192,7 @@ An adapter's Layer provides one `StorageOwner`, and `Protocol.layer` over it giv
 - `OwnerBackend.Sql({ client })`: Streamsy packages put their tables on this `SqlClient`, in the owner's transaction.
 - `OwnerBackend.Memory({ enlist })`: Streamsy packages keep their state in the heap of the owner, and join the owner's transaction open on this fiber with `enlist`. `enlist` fails with `MemoryEnlistFault` outside it.
 
-Streamsy packages read the parts with `ownerParts(owner)` from `@streamsy/core/internal`. It returns `storage`, `records`, `hooks`, `marks`, `backend`, and `slot`, and dies with a `TypeError` for an owner that `buildStorageOwner` did not build. `slot(key)` returns one value per owner for an `OwnerSlot` key. In tests, `decorateOwner(owner, patch)` replaces some parts and keeps the id, the backend, and the slots of the owner.
+Streamsy packages read the parts with `ownerParts(owner)` from `@streamsy/core/internal`. It returns `storage`, `records`, `hooks`, `marks`, `backend`, and `slot`, and dies with a `TypeError` for an owner that `buildStorageOwner` did not build. `slot(key)` returns one value per owner for an `OwnerSlot` key. In tests, `decorateOwner(owner, patch)` replaces some parts and keeps the owner's ID, backend, and slots.
 
 ## Contract tests
 

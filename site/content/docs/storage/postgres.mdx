@@ -27,7 +27,7 @@ export const storage = SqlStorage.layer(shop, {
 ### Transactions and concurrency
 
 - **Storage migrations:** Building `SqlStorage.layer` runs the streams schema migration inside a transaction under a Postgres advisory lock so concurrent hosts migrate one at a time (currently schema version `4`).
-- **Stream locking:** Each mutation transaction locks the rows of the streams it writes with `SELECT ... FOR UPDATE` in stream-ID order, serializing concurrent writers across connections.
+- **Stream locking:** Each mutation transaction locks the rows of the streams it writes with `SELECT ... FOR UPDATE`, ordered by stream ID, serializing concurrent writers across connections.
 - **Cross-process wakes:** Commits in the same process wake readers immediately. Commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
 - **Your own tables:** Use [`StorageOwner.withTransaction`](/docs/storage/sqlite#commit-with-your-own-tables) to commit application SQL rows atomically with stream mutations. Never wrap stream mutations in a raw `sql.withTransaction`.
 - **Stream and producer ID bounds:** Stream IDs are limited to 512 code points and producer IDs to 255 code points across all SQL dialects. See [`SqlStorage.layer`](/docs/reference/storage/sql-storage#sqlstoragelayer).

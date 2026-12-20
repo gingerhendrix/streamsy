@@ -73,7 +73,7 @@ const createIssue = (txid: string, issue: { id: string; projectId: string; title
 | `key`         | The collection's key field on upserts, or the key passed to `remove` |
 | `txid`        | `options.txid` when it is set and the change omits its own `txid`    |
 
-The `txid` option names the transaction that the batch belongs to, such as the offset of the input that a handler read. `changes` writes it verbatim on every change that has no `txid` of its own, so readers can wait for the whole batch with one id. An empty `txid` counts as omitted. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
+The `txid` option names the transaction that the batch belongs to, such as the offset of the input that a handler read. `changes` writes it verbatim on every change that has no `txid` of its own, so readers can wait for the whole batch with one ID. An empty `txid` counts as omitted. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
 
 ### Control messages
 
