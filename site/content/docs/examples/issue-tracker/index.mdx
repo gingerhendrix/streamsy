@@ -3,9 +3,9 @@ title: Issue tracker
 description: A collaborative issue tracker with optimistic browser writes, conditional appends, and a shared wire contract with swappable server and client variants.
 ---
 
-This example is a live, collaborative issue tracker: projects, issues, status filters with counts, comments, display names, shareable workspaces, and a work-in-progress rule allowing at most **three issues in progress** per project.
+This example is a live, collaborative issue tracker with projects, issues, status filters with counts, comments, display names, shareable workspaces, and a work-in-progress rule allowing at most **three issues in progress** per project.
 
-The server has **no read API**. Writes go through a typed JSON API (`HttpApi`) carrying a client-generated `txid`, while reads come straight from a read-only [Durable State stream](/docs/streams/durable-state) (`/streams/workspace/:workspaceId`). Your edit renders immediately in a faded state and turns solid once its `txid` arrives on the stream—or rolls back with an error message if the server refuses it.
+The server has **no read API**. Writes go through a typed JSON API (`HttpApi`) carrying a client-generated `txid`, while reads come straight from a read-only [Durable State stream](/docs/streams/durable-state) (`/streams/workspace/:workspaceId`). Your edit renders immediately in a faded state and turns solid once its `txid` arrives on the stream, or rolls back with an error message if the server refuses it.
 
 ![The issue tracker example page: a projects list on the left, a name field in the header, and on the right the issues of the Streamsy Demo project with status filters and counts, a status pill, a status menu and comments with author names on each issue.](/docs/examples/issue-tracker-demo-screenshot.png)
 
@@ -21,9 +21,9 @@ bun run build
 bun run --cwd examples/issue-tracker-demo dev
 ```
 
-Open `http://localhost:1338`. Workspaces live in memory by default (restarts re-seed `main`); set `ISSUE_TRACKER_DB=./tracker.sqlite` to persist workspaces in SQLite.
+Open `http://localhost:1338`. Workspaces live in memory by default (restarts re-seed `main`). Set `ISSUE_TRACKER_DB=./tracker.sqlite` to persist workspaces in SQLite.
 
-To see optimistic rollback in action, open two tabs on the seeded **Streamsy Demo** project (which starts with two of three in-progress slots filled) and move a different issue to **In progress** in each tab at the same time. One edit confirms; the other fades out and rolls back with a `422` message.
+To see optimistic rollback in action, open two tabs on the seeded **Streamsy Demo** project (which starts with two of three in-progress slots filled) and move a different issue to **In progress** in each tab at the same time. One edit confirms, and the other fades out and rolls back with a `422` message.
 
 You can also inspect the workspace's raw Durable State stream directly:
 
@@ -54,7 +54,7 @@ Because both sides program strictly to that contract, **any server variant can p
 
 ![Architecture diagram. In the browser, an action inserts the change into TanStack DB and posts it with a txid to the JSON API. An HttpApi handler calls IssueTracker.mutate, which reads and folds the workspace stream, then appends the change only if the stream tail has not moved. The stream lives in a memory or Bun SQLite store. Http.mount serves the stream read-only as Durable State from the same Effect router. createStreamDB follows the stream, confirms the txid and fills the TanStack DB collections that React reads with useLiveQuery.](/docs/examples/issue-tracker-demo-architecture.svg)
 
-1. **Optimistic write with a `txid`.** The browser picks the row ID and a UUID `txid`, inserts the row locally (marked `$synced: false` so it renders faded), and posts to `/api/w/:ws/*` without timestamps—the server owns time.
+1. **Optimistic write with a `txid`.** The browser picks the row ID and a UUID `txid`, inserts the row locally (marked `$synced: false` so it renders faded), and posts to `/api/w/:ws/*` without timestamps, because the server owns time.
 2. **Read, fold, and conditional append.** `IssueTracker.mutate` calls `workspaces.decide`, folding the workspace stream into a `MaterializedState`, checking domain rules (including the three-in-progress WIP limit), and appending the change with `expectedOffset`. If another tab appended first, `decide` folds the new tail and validates again (up to three retries, then `409`). If two tabs race for the last WIP slot, one lands and the retry sees three issues in progress and answers `422`.
 3. **Read-only stream route.** The same router mounts `Workspaces` read-only at `/streams/workspace/:workspaceId` via [`Http.mount`](/docs/servers/http#mount-a-stream). Direct stream writes return `405`, so every mutation passes through API validation.
 4. **Live sync and confirmation.** `createStreamDB` tails the stream into TanStack DB collections and resolves `awaitTxId(txid)` when the server's change arrives, turning the row solid across all open tabs. If the API rejects the write, TanStack DB rolls back the local row.
@@ -97,7 +97,7 @@ See [Declare streams](/docs/streams/declare#durable-state-streams) and [Choose s
 
 ### Conditional writes with `decide`
 
-`IssueTracker.mutate` runs the read-fold-append loop through `workspaces.decide`, folding the stream into `@durable-streams/state`'s `MaterializedState` (the same materializer the browser uses). Each change records the read offset as its `txid` and uses the same offset as `expectedOffset`; a domain error (like `TooManyInProgress`) returns `items: []` so nothing is appended:
+`IssueTracker.mutate` runs the read-fold-append loop through `workspaces.decide`, folding the stream into `@durable-streams/state`'s `MaterializedState` (the same materializer the browser uses). Each change records the read offset as its `txid` and uses the same offset as `expectedOffset`. A domain error (like `TooManyInProgress`) returns `items: []` so nothing is appended:
 
 ```ts title="server/issue-tracker.ts"
 const mutate = <A, E>(
@@ -191,7 +191,7 @@ export const issueTrackerState = createStateSchema({
 });
 ```
 
-`createStreamDB` tails `/streams/workspace/:workspaceId` into TanStack DB collections. Each optimistic action inserts locally in `onMutate`, posts the JSON body with `txid`, and waits for `awaitTxId(result.txid)`—if the API fails, TanStack DB rolls the row back:
+`createStreamDB` tails `/streams/workspace/:workspaceId` into TanStack DB collections. Each optimistic action inserts locally in `onMutate`, posts the JSON body with `txid`, and waits for `awaitTxId(result.txid)`. If the API fails, TanStack DB rolls the row back:
 
 ```ts title="src/db.ts"
 export function createIssueDb(workspaceId: string): IssueDb {
@@ -255,12 +255,12 @@ export function useVisibleIssues(db: IssueDb, projectId: string, filter: StatusF
 ### Production notes
 
 - **Full-stream fold on writes and page loads.** The base server folds the entire workspace stream on every write, and new browser tabs replay from `-1` with no snapshots. For longer histories, move writes to a checkpointed projection (as in the [event-sourced variant](/docs/examples/issue-tracker/event-sourced)) and add State snapshots.
-- **Retry contention.** `decide` retries three times without delay; add backoff for hot workspaces with many concurrent editors.
+- **Retry contention.** `decide` retries three times without delay. Add backoff for hot workspaces with many concurrent editors.
 - **Auth and workspace links.** Workspace URLs use unguarded random IDs and display names are unauthenticated labels. Add auth middleware before exposing shared workspaces publicly, and set `ISSUE_TRACKER_DB` for persistence.
 
 ### Related examples
 
-- [Event sourced](/docs/examples/issue-tracker/event-sourced) — swaps the server for a domain event log + `Projection.mapAccumBatch` and `StateTable` without changing the browser.
-- [Foldkit](/docs/examples/issue-tracker/foldkit) — swaps the browser for Foldkit (Elm architecture on Effect).
-- [Effect Atom](/docs/examples/issue-tracker/atom) — swaps the browser data layer for `effect/reactivity` derived atoms and `HttpApiClient`.
-- [Hacker News newest](/docs/examples/hackernews-newest-stream) & [Folder sync](/docs/examples/folder-sync) — other live browser apps built on Durable State and TanStack DB.
+- [Event sourced](/docs/examples/issue-tracker/event-sourced): Swaps the server for a domain event log, `Projection.mapAccumBatch`, and `StateTable` without changing the browser.
+- [Foldkit](/docs/examples/issue-tracker/foldkit): Swaps the browser for Foldkit (Elm architecture on Effect).
+- [Effect Atom](/docs/examples/issue-tracker/atom): Swaps the browser data layer for `effect/reactivity` derived atoms and `HttpApiClient`.
+- [Hacker News newest](/docs/examples/hackernews-newest-stream) and [Folder sync](/docs/examples/folder-sync): Other live browser apps built on Durable State and TanStack DB.

@@ -3,7 +3,7 @@ title: Hex board
 description: Fold a strategy game's event stream into a complete board stored inside the projection checkpoint, with SQLite restart recovery and typed integrity checks.
 ---
 
-Some domain state—a board game with territories, turn order, active combat, and a capped move feed—is rich and structured, yet bounded in size. Rather than designing and migrating application tables for it, you can fold the event stream into a single schema-encoded value persisted directly inside the [projection checkpoint](/docs/projections/state#fold-a-value).
+Some domain state (such as a board game with territories, turn order, active combat, and a capped move feed) is structured yet bounded in size. Rather than designing and migrating application tables for it, you can fold the event stream into a single schema-encoded value persisted directly inside the [projection checkpoint](/docs/projections/state#fold-a-value).
 
 Hex board demonstrates this pattern end to end through its test suite (there is no HTTP server or browser UI). A [`Projection.fold`](/docs/projections/state) replays recorded hex strategy games into a complete `BoardState`, commits the board and input offsets together in one SQLite record, resumes across simulated process restarts, and rolls back cleanly if a contradictory event appears in the log.
 
@@ -29,7 +29,7 @@ Each game lives in one parameterized JSON stream (`games/:gameId/events`), and `
 
 - **No application tables.** With the default [compare-and-set](/docs/projections/guarantees#compare-and-set) write path, `CheckpointStore.layer` encodes `BoardState` alongside the input offsets in one row of `streamsy_owner_records`. A restarted process loads that record via `Projection.saved` and resumes from the saved offset without replaying earlier events.
 - **Deterministic move IDs across restarts.** Every event in a projection unit shares the unit's end offset (`unit.ranges.input.nextOffset`), so offsets alone cannot distinguish individual moves within a batch. Storing `ordinal` inside `BoardState` gives each move a stable, monotonic ID across batch boundaries and restarts.
-- **Typed domain rollbacks.** The pure reducer returns `Result<BoardState, ProjectionIntegrityError>`. Lifting that into the Effect error channel with `Effect.fromResult` makes `Projection.run` fail with `ProjectionIntegrityError` on contradictory events—leaving both the saved board and checkpoint offset untouched.
+- **Typed domain rollbacks.** The pure reducer returns `Result<BoardState, ProjectionIntegrityError>`. Lifting that into the Effect error channel with `Effect.fromResult` makes `Projection.run` fail with `ProjectionIntegrityError` on contradictory events, leaving both the saved board and checkpoint offset untouched.
 
 ## Inside the fold and restart tests
 
@@ -115,7 +115,7 @@ See [Use SQLite](/docs/storage/sqlite#bun) and [Running projections](/docs/proje
 
 ### Simulating restarts and integrity failures
 
-`asProcess` builds a storage layer inside `Effect.scoped`, runs one program, and tears it down. Calling `asProcess(sqlite(file))` twice on the same SQLite path simulates a full process restart:
+`asProcess` builds a storage Layer inside `Effect.scoped`, runs one program, and tears it down. Calling `asProcess(sqlite(file))` twice on the same SQLite path simulates a full process restart:
 
 ```ts title="test/restart.test.ts"
 const asProcess =
@@ -153,10 +153,10 @@ The restarted process sees `0` new items and the exact `before` state, then appe
 
 - **Keep checkpoint values bounded.** Every unit decodes, folds, re-encodes, and rewrites the whole `BoardState`. With the move feed capped at 40 entries, the encoded board stayed bounded at `21,599 B` after 3,005 generated events (`22,944 B` peak), well suited to single-value checkpoint state. Unbounded collections that grow with history belong in application SQL tables updated through `Projection.process` with `transaction: true`. See [State size](/docs/projections/state#size).
 - **Schema changes require a new generation.** Because `BoardState` is schema-encoded inside the checkpoint record, incompatible schema changes need a new projection generation. See [Rebuild a projection](/docs/projections/rebuild#generations).
-- **Fixed offline fixtures.** The suite replays two pre-generated deterministic game logs (`full.json` and `long.json`); the [example README](https://github.com/gingerhendrix/streamsy/tree/main/examples/hex-board) documents how they were produced.
+- **Fixed offline fixtures.** The suite replays two pre-generated deterministic game logs (`full.json` and `long.json`). The [example README](https://github.com/gingerhendrix/streamsy/tree/main/examples/hex-board) documents how they were produced.
 
 ### Related examples
 
-- [Todo](/docs/examples/todo) — puts a `Projection.fold` behind an HTTP JSON API with `Projection.decide` and `Projection.attach`.
-- [Bugsy](/docs/examples/bugsy) — moves beyond single-value checkpoints to transactional SQL tables and derived output streams.
-- [Fold agent](/docs/examples/fold-agent) — another SQLite restart test suite, focused on fencing concurrent writers with `expectedOffset`.
+- [Todo](/docs/examples/todo): Puts a `Projection.fold` behind an HTTP JSON API with `Projection.decide` and `Projection.attach`.
+- [Bugsy](/docs/examples/bugsy): Moves beyond single-value checkpoints to transactional SQL tables and derived output streams.
+- [Fold agent](/docs/examples/fold-agent): Another SQLite restart test suite, focused on fencing concurrent writers with `expectedOffset`.

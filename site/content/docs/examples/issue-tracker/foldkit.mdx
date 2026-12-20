@@ -3,7 +3,7 @@ title: Issue tracker, Foldkit
 description: A client variant of the issue tracker built with Foldkit (Elm architecture on Effect), turning Durable State batches into Messages and managing optimistic writes in update.
 ---
 
-This client variant of the [issue tracker](/docs/examples/issue-tracker) swaps out **only the browser**. It replaces React, `createStreamDB`, and TanStack DB with [Foldkit](https://foldkit.dev) (Elm architecture on Effect)—while keeping the base app's server, wire contract (`issue-tracker-demo-contract`), and stylesheet unchanged.
+This client variant of the [issue tracker](/docs/examples/issue-tracker) swaps out **only the browser**. It replaces React, `createStreamDB`, and TanStack DB with [Foldkit](https://foldkit.dev) (Elm architecture on Effect), while keeping the base app's server, wire contract (`issue-tracker-demo-contract`), and stylesheet unchanged.
 
 ![The Foldkit issue tracker page. A projects list on the left. A name field set to Ada in the header, with Copy link and New shared workspace buttons. On the right, the issues of the Streamsy Demo project with status filters and counts, a status pill, a status menu and comments on each issue. A small DEV tab on the right edge opens the Foldkit DevTools.](/docs/examples/issue-tracker-foldkit-screenshot.png)
 
@@ -20,7 +20,7 @@ bun run --cwd examples/issue-tracker-demo-foldkit dev:api
 bun run --cwd examples/issue-tracker-demo-foldkit dev
 ```
 
-Open `http://localhost:1338`. `dev:api` starts the base server on port `1339` (honoring `ISSUE_TRACKER_DB`). Set `ISSUE_TRACKER_API` to proxy against a different server—for example, the [event-sourced variant](/docs/examples/issue-tracker/event-sourced).
+Open `http://localhost:1338`. `dev:api` starts the base server on port `1339` (honoring `ISSUE_TRACKER_DB`). Set `ISSUE_TRACKER_API` to proxy against a different server, such as the [event-sourced variant](/docs/examples/issue-tracker/event-sourced).
 
 Run the Vitest story and scene tests (no server or browser needed):
 
@@ -43,7 +43,7 @@ bun run --cwd examples/issue-tracker-demo-foldkit test:unit
 
 ![Architecture diagram. In the browser, the Foldkit runtime runs one loop. The view turns a click or a key press into a Message. The pure update function takes the Model and the Message and returns a new Model and Commands. Commands make the stamp and post the write with a txid, and they return a result Message. A subscription reads the workspace State stream with the Durable Streams client and turns each batch into a ReceivedStateBatch Message. Vite with the Foldkit plugin serves the page and proxies /api and /streams to the base app's Bun server. There, the HttpApi handler calls IssueTracker.mutate, which appends to the workspace stream, and Http.mount serves the stream read-only.](/docs/examples/issue-tracker-foldkit-architecture.svg)
 
-A Durable State stream maps cleanly onto Model–Update–View with zero external state store:
+A Durable State stream maps cleanly onto Model, Update, and View with zero external state store:
 
 1. **Stream batches become Messages.** A Foldkit `Subscription` opens `/streams/workspace/:workspaceId` via `@durable-streams/client`'s `stream({ live: true, json: true })`, decodes each batch against the contract's `StateEvent` schema, and emits a single `ReceivedStateBatch` Message (plus `ChangedConnection` from a wrapped `fetch` for the Offline badge).
 2. **`update` is the materializer.** `ReceivedStateBatch` folds incoming upserts and deletes into `model.rows`, transitions `sync` from `Loading` to `Live` on the first `isUpToDate` batch, and removes any entry from `model.pending` whose `txid` appeared in the batch.
@@ -223,20 +223,20 @@ test("a new issue is pending until its txid arrives on the stream", () => {
 });
 ```
 
-The suite also includes Foldkit `scene` tests rendering the full view (e.g., verifying WIP-limit rollbacks), and Foldkit DevTools (plus `.mcp.json` for `@foldkit/devtools-mcp`) let you inspect every `ReceivedStateBatch` and time-travel the Model in development.
+The suite also includes Foldkit `scene` tests rendering the full view (such as verifying WIP-limit rollbacks), and Foldkit DevTools (plus `.mcp.json` for `@foldkit/devtools-mcp`) let you inspect every `ReceivedStateBatch` and time-travel the Model in development.
 
 ## Going further
 
 ### Production notes
 
-- **Derived lists recompute on render.** Filtering and status counts run directly over `rows` + `pending` on each render. That is fast for small workspaces; larger workspaces benefit from memoized selectors.
+- **Derived lists recompute on render.** Filtering and status counts run directly over `rows` and `pending` on each render. That is fast for small workspaces. Larger workspaces benefit from memoized selectors.
 - **No confirmation timeout.** Unlike TanStack DB's `awaitTxId`, an accepted write stays in `pending` until the stream reader delivers its `txid`.
-- **Two dev processes and version pins.** Development runs Vite alongside the API server (proxies `/api` and `/streams` onto one origin). Foldkit `0.170.0` declares Effect `~4.1.0`, and the workspace overrides install Effect `4.2.1` for it outside that range. It requires Node `22.19.0+` for its Vite/DevTools plugins.
+- **Two dev processes and version pins.** Development runs Vite alongside the API server (proxies `/api` and `/streams` onto one origin). Foldkit `0.170.0` declares Effect `~4.1.0`, and the workspace overrides install Effect `4.2.1` for it outside that range. It requires Node `22.19.0+` for its Vite and DevTools plugins.
 - Server-side persistence and auth notes from the [base issue tracker](/docs/examples/issue-tracker#going-further) apply here too.
 
 ### Related examples
 
-- [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views) maintains derived rows and counts with a browser-local circuit.
-- [Issue tracker (base)](/docs/examples/issue-tracker) — the shared contract, server, and TanStack DB client.
-- [Effect Atom](/docs/examples/issue-tracker/atom) — another client variant using Effect directly in React without TanStack DB.
-- [Event sourced](/docs/examples/issue-tracker/event-sourced) — server variant you can proxy this client against via `ISSUE_TRACKER_API`.
+- [Foldkit with Views](/docs/examples/issue-tracker/foldkit-views): Maintains derived rows and counts with a browser-local circuit.
+- [Issue tracker (base)](/docs/examples/issue-tracker): The shared contract, server, and TanStack DB client.
+- [Effect Atom](/docs/examples/issue-tracker/atom): Another client variant using Effect directly in React without TanStack DB.
+- [Event sourced](/docs/examples/issue-tracker/event-sourced): Server variant you can proxy this client against via `ISSUE_TRACKER_API`.

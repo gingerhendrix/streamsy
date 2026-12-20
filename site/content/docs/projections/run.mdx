@@ -173,7 +173,7 @@ Four cases still fail with a `ProjectionFault`:
 
 - An input that does not exist and has no checkpoint fails with `InputNotFound`, whose `stream` field names the stream to create.
 - Missing history on an input that still exists fails with `HistoryUnavailable` and keeps the checkpoint. That includes a read behind a trim, unless the input [restarts](#inputs-behind-a-trim).
-- A pinned unit whose input messages a [trim](/docs/streams/trim) or a [compact](/docs/streams/compact#what-readers-see) removed before settlement fails with `RangeUnreproducible`. A unit that starts at an offset finds it through `OffsetGone`. A unit that starts at `"-1"` finds it through the trim point that the pin keeps, which an input over `RemoteStreams` does not carry, so the retry cannot always find the compact there. Let pending units settle before you compact their input.
+- A pinned unit whose input messages a [trim](/docs/streams/trim) or a [compact](/docs/streams/compact#what-readers-see) removed before settlement fails with `RangeUnreproducible`. A unit starting at an offset detects the compact through `OffsetGone`. A unit starting at `"-1"` detects it through the trim point saved in its pin. Because an input over `RemoteStreams` carries no trim point, a retry there cannot always detect the compact. Let pending units settle before you compact their input.
 - A pinned unit whose input is removed before settlement fails with `RangeUnreproducible` without running the gone unit. Retain input history until pending work settles, or call `Projection.forget(bound)` and raise `generation` to replay into fresh outputs ([Forget](/docs/projections/checkpoints#forget)).
 
 `Projection.follow` terminates once every input is closed and read. Detecting a later removal requires an attached runner or another `Projection.run` call.
@@ -215,7 +215,7 @@ Use `"restart"` when the messages that are left are enough, such as for the late
 - **No messages left:** The restart is still one unit, with an empty slice. An entry handler gets no entries.
 - **Other inputs:** They continue from their own positions.
 
-An input on a State stream keeps the default `"fail"` too. Set `"restart"` for a handler that keeps rows: the slice from `"-1"` starts with the `reset` of the stored snapshot. A [`StateTable`](/docs/projections/state-table-operations) and its runner start again by themselves. `Projection.frontier` and `View.circuit` have no `onOffsetGone`, and stop. An input name that the declaration does not have, or another value, throws a `RangeError` at declaration time.
+An input on a State stream keeps the default `"fail"` too. Set `"restart"` for a handler that keeps rows. The slice from `"-1"` starts with the `reset` of the stored snapshot. A [`StateTable`](/docs/projections/state-table-operations) and its runner start again by themselves. `Projection.frontier` and `View.circuit` have no `onOffsetGone`, and stop. An input name that the declaration does not have, or another value, throws a `RangeError` at declaration time.
 
 ## Next steps
 

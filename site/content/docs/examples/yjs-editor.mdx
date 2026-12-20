@@ -3,15 +3,15 @@ title: Yjs editor
 description: A collaborative ProseMirror editor on Streamsy and Cloudflare Durable Objects, pairing binary Yjs update logs with expiring awareness streams and alarm-driven snapshot compaction.
 ---
 
-This example is a live collaborative ProseMirror editor built on Streamsy and Cloudflare Durable Objects. Browser peers sync text, selections, cursors, and display names in real time over binary Yjs CRDT streams—and as edits accumulate, a background projection merges updates into snapshots so late-joining peers load fast without replaying the entire edit history.
+This example is a live collaborative ProseMirror editor built on Streamsy and Cloudflare Durable Objects. Browser peers sync text, selections, cursors, and display names in real time over binary Yjs CRDT streams. As edits accumulate, a background projection merges updates into snapshots so late-joining peers load fast without replaying the entire edit history.
 
-Try the [live Yjs editor](https://yjs-editor.streamsy.dev): click **Create room**, copy the room link into a second window, and edit in both. Rooms are public (anyone with the link can edit, so avoid private data), and each room links directly to its raw `/v1/stream` update log for inspection with `curl`.
+Try the [live Yjs editor](https://yjs-editor.streamsy.dev). Click **Create room**, copy the room link into a second window, and edit in both. Rooms are public (anyone with the link can edit, so avoid private data), and each room links directly to its raw `/v1/stream` update log for inspection with `curl`.
 
 The full source lives in [`examples/yjs-editor`](https://github.com/gingerhendrix/streamsy/tree/main/examples/yjs-editor) (with the provider in `packages/y-durable-streams`).
 
 ## Run it locally
 
-Run the Worker locally on Miniflare/`workerd` from the repository root (no Cloudflare account required):
+Run the Worker locally on Miniflare and `workerd` from the repository root (no Cloudflare account required):
 
 ```bash
 bun install --frozen-lockfile
@@ -35,7 +35,7 @@ Every document maps to four Streamsy streams under `/v1/stream/yjs/:service/docs
 
 | Stream                         | Format & live mode     | Role                                                                                       |
 | ------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------ |
-| `.updates`                     | Binary lib0, long-poll | Append-only Yjs CRDT document updates; server never resolves conflicts on write.           |
+| `.updates`                     | Binary lib0, long-poll | Append-only Yjs CRDT document updates. The server never resolves conflicts on write        |
 | `.snapshots/<offset>_snapshot` | Binary, 1 MiB chunks   | Merged `Y.encodeStateAsUpdate` snapshot published by the compaction fold.                  |
 | `.awareness/<name>`            | Binary lib0, SSE       | Ephemeral cursors, selections, and names with `Stream-TTL: 3600` (recreated idempotently). |
 | `.awareness-index`             | JSON                   | Lists named awareness streams so deleting a document removes all of its streams together.  |
@@ -47,7 +47,7 @@ Snapshot creation and snapshot discovery are intentionally separated so write an
 - **Alarm-driven compaction (`Projection.fold` + `ProjectionWakeup.attach`).** Every `.updates` commit records a durable pending mark in the same SQLite transaction, waking the Durable Object alarm off the write path. The `compaction` fold tracks only three numbers in checkpoint state (`bytes`, `pending`, and the latest `snapshot` offset). Once `pending` crosses `COMPACTION_THRESHOLD` (1 MiB in production), it loads the prior snapshot into a `Y.Doc`, side-reads `.updates` to the tail, writes the merged snapshot in 1 MiB chunks, deletes the prior snapshot, and commits the new snapshot and fold state in one storage owner transaction (`transaction: true`).
 - **Zero-work discovery (`Projection.saved`).** When a third window joins and requests `GET ?offset=snapshot`, the Worker does no Yjs merging. It reads `state.snapshot` straight from the fold checkpoint and returns a `307` redirect to `<offset>_snapshot` (or `-1` if no snapshot exists yet) with `Cache-Control: private, max-age=5`. The peer downloads the snapshot with `stream-next-offset`, then tails only updates after that offset.
 
-Compaction never prunes `.updates`, so lagging peers keep reading without interruption; snapshots optimize join latency and transfer size rather than disk usage.
+Compaction never prunes `.updates`, so lagging peers keep reading without interruption. Snapshots optimize join latency and transfer size rather than disk usage.
 
 ### Durable Object topology
 
@@ -199,11 +199,11 @@ export class DocumentObject extends StreamsyObject.make({
 ### Production notes
 
 - **Durable Object SQLite and memory bounds.** Durable Object SQLite rejects values over 2 MB, so update appends over 1.5 MiB return `413` and snapshots are chunked into 1 MiB messages. Because compaction loads the full `Y.Doc` inside the object's 128 MB isolate limit, `POST` rejects further writes (`413 DOCUMENT_TOO_LARGE`) once folded `bytes` passes an approximate 8 MiB budget (checked against the alarm-updated checkpoint, so a burst can land slightly above 8 MiB).
-- **Disconnect handling and upstream behavior.** The editor pauses editing while the provider is disconnected and asks for a reload. The provider also reconnects by itself after a failed write, for example a `413` for an update over 1.5 MiB, and editing resumes. That reconnect has [upstream issue #413](https://github.com/durable-streams/durable-streams/issues/413): the new producer reuses the producer ID and epoch 0, so the server treats its first writes as duplicates and drops them while the editor shows "Live". A reload is safe, because it starts a new `Y.Doc` and so a new producer ID. Against upstream `yjs-conformance.test.ts` (`461b4026`), 59/68 tests pass (3 Node-only skipped; 6 fail due to an unimplemented `__ds` subscription endpoint and read-only stream mounts returning `405`).
+- **Disconnect handling and upstream behavior.** The editor pauses editing while the provider is disconnected and asks for a reload. The provider also reconnects by itself after a failed write, for example a `413` for an update over 1.5 MiB, and editing resumes. That reconnect hits [upstream issue #413](https://github.com/durable-streams/durable-streams/issues/413). The new producer reuses the producer ID and epoch 0, so the server treats its first writes as duplicates and drops them while the editor shows "Live". A reload is safe, because it starts a new `Y.Doc` and therefore a new producer ID. Against upstream `yjs-conformance.test.ts` (`461b4026`), 59 of 68 tests pass (3 Node-only skipped, and 6 fail due to an unimplemented `__ds` subscription endpoint and read-only stream mounts returning `405`).
 - **Room access and offline storage.** Room IDs sit in the URL fragment with no auth, room registry, or offline persistence.
 
 ### Related examples
 
-- [Doom](/docs/examples/doom) — binary input streams with server-side snapshot projections and native stream forks on Cloudflare Durable Objects.
-- [Folder sync](/docs/examples/folder-sync) — another multi-stream Cloudflare Durable Object app using `Placement.byRoute` and `ProjectionWakeup.attach`.
-- [Cloudflare Durable Objects guide](/docs/servers/cloudflare) — placement, `StreamsyObject.make`, and alarm wakeups.
+- [Doom](/docs/examples/doom): Binary input streams with server-side snapshot projections and native stream forks on Cloudflare Durable Objects.
+- [Folder sync](/docs/examples/folder-sync): Another multi-stream Cloudflare Durable Object app using `Placement.byRoute` and `ProjectionWakeup.attach`.
+- [Cloudflare Durable Objects guide](/docs/servers/cloudflare): Placement, `StreamsyObject.make`, and alarm wakeups.

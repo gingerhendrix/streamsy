@@ -39,7 +39,7 @@ A parameterless declaration exposes `.singleton`, a cached bound projection read
 | `transaction`  | Optional. Pass `true` to land each unit in the storage owner's transaction, requiring `StorageOwner` instead of `CheckpointStore` ([Guarantees and transactions](/docs/projections/guarantees))                                   |
 | `cleanup`      | Optional callback on any constructor with `transaction: true`, run in the owner's transaction on `forget` and `retire` ([Cleanup](/docs/projections/guarantees#cleanup))                                                          |
 | `frontier`     | Optional. Pass a frontier stream class to publish committed input offsets, or `true` on `emit`, `mapAccum`, and `mapAccumBatch` to write frontier rows to a fixed State output ([Publish a frontier](/docs/projections/frontier)) |
-| `bindingRetry` | Optional. The retry policy of each attached binding: a `schedule`, a `maxAttempts` limit and an `onExhausted` hook. The default backs off from 1 s to 1 hour with no limit ([Effects](/docs/projections/effects))                 |
+| `bindingRetry` | Optional. The retry policy of each attached binding: a `schedule`, a `maxAttempts` limit, and an `onExhausted` hook. The default backs off from 1 s to 1 hour with no limit ([Effects](/docs/projections/effects))                |
 | `onOffsetGone` | Optional. `"fail"` (default) or `"restart"` for each input by name, for a binding that a trim or compact left behind ([Inputs behind a trim](/docs/projections/run#inputs-behind-a-trim))                                         |
 | `prepare`      | Optional pre-transaction hook for `process` with `transaction: true` ([Prepare](/docs/projections/process#prepare))                                                                                                               |
 | Handler        | Field matching the constructor name (`fold`, `emit`, `mapAccum`, `mapAccumBatch`, or `process`) ([Handler](#handler))                                                                                                             |
@@ -50,7 +50,7 @@ A parameterless declaration exposes `.singleton`, a cached bound projection read
 
 Name each input in the `inputs` record. For a single input (`inputs: { input: Orders }`), an entry handler reads `entry.item` and a batch handler reads `batch.input.items`. With multiple inputs (`inputs: { orders: Orders, refunds: Refunds }`), `entry.input` identifies which input produced the entry, and `batch` contains one slice per name.
 
-Declaration order matters: each pass reads inputs in record order, and entries arrive in declaration order first and stream order within each input. Cross-input append order is not preserved.
+Each pass reads inputs in declaration order. Entries arrive in input declaration order first, and in stream order within each input. Cross-input append order is not preserved.
 
 An input can be a stream class or a fixed stream address. Binding with `at(params)` binds every stream class using the projection parameters while leaving fixed addresses untouched. Each checkpoint stores the name, stream ID, and content type of every input, so changing any of them fails the next pass with `IdentityMismatch` until you declare a new generation ([Checkpoints and faults](/docs/projections/checkpoints)).
 
@@ -164,7 +164,7 @@ Read [`Projection.key`](/docs/reference/projection/runners#projectionkey) and [`
 
 ## Validation rules
 
-With `transaction: true`, each output, routed output and frontier stream must be on the projection's storage owner. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them. A local storage layer such as `MemoryStorage.layer(group)` gives the markers for its group, and `RemoteStreams.layer` does not, so providing such a stream from a remote layer is a compile error. The runtime check stays for a context that merges two local hosts.
+With `transaction: true`, each output, routed output, and frontier stream must be on the projection's storage owner. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them. A local storage Layer such as `MemoryStorage.layer(group)` gives the markers for its group, and `RemoteStreams.layer` does not, so providing such a stream from a remote Layer is a compile error. The runtime check stays for a context that merges two local hosts.
 
 Even when a declaration type-checks, runtime checks throw a `RangeError` for invalid wiring:
 

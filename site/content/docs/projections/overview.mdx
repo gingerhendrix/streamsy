@@ -41,7 +41,7 @@ For higher-level patterns built on these constructors, read [Effects](/docs/proj
 
 ## Write paths
 
-Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`. The default paths of `emit`, `mapAccum` and `mapAccumBatch` append no item twice. The default path of `process` is at least once: a crash after the handler runs repeats it on the same range. With `transaction: true`, the unit's writes and the checkpoint commit together.
+Each constructor chooses a default write path when you omit `transaction`, or lands each unit in the storage owner's transaction when you set `transaction: true`. The default paths of `emit`, `mapAccum`, and `mapAccumBatch` append no item twice. The default path of `process` is at least once. A crash after the handler runs repeats it on the same range. With `transaction: true`, the unit's writes and the checkpoint commit together.
 
 Without `transaction: true`, bindings require `CheckpointStore`. With `transaction: true`, they require `StorageOwner`. [Guarantees and transactions](/docs/projections/guarantees#guarantees) has the table for each constructor, and covers retry behavior, `prepare`, `cleanup`, and custom checkpoint storage.
 
