@@ -27,6 +27,6 @@ See [`Stream-Touch`](https://streamsy.dev/docs/reference/http/protocol#stream-to
 
 All projection input reads now pass `touch: false`, including `Projection.attach`, `ProjectionWakeup.attach`, `Projection.follow`, `Projection.run`, `pass`, `current`, catch-up checks, `StateTable`, triggers, and `View.circuit` projections.
 
-Before, each projection read renewed a sliding-TTL input, and that renewal commit woke the attached binding again in a loop. Now a binding runs once per write and goes idle. Because projections observe their inputs without keeping them alive, an input read only by projections expires when its TTL runs out unless a client reads it with renewal or appends to it. Over HTTP, projection reads send `Stream-Touch: false` (an older server ignores the header and still renews the TTL). No code changes are needed.
+Before, each projection read renewed a sliding-TTL input, and that renewal commit woke the attached binding again in a loop. Now a binding runs once per write and goes idle. Because projections observe their inputs without keeping them alive, an input read only by projections expires when its TTL runs out. A client must read it with renewal or append to it to keep it alive. Over HTTP, projection reads send `Stream-Touch: false` (an older server ignores the header and still renews the TTL). No code changes are needed.
 
 See [Attach a projection](https://streamsy.dev/docs/projections/attach).

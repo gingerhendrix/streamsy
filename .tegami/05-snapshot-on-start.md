@@ -7,7 +7,7 @@ packages:
 
 ## Start a remote State reader from the current rows
 
-A remote reader starting a Durable State stream from the beginning can now receive the current rows in one response instead of replaying the full history, then follow the stream as before. Storage does not change.
+A remote reader starting a Durable State stream from the beginning can now receive the current rows in one response instead of replaying the full history. After that response, it follows the stream as before. Storage does not change.
 
 On the server, pass the tables to serve to `Http.routes`:
 
