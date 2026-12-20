@@ -43,7 +43,7 @@ export { memoryProjectionMarks } from "../storage/memory/marks.ts";
 export { MemoryEnlistFault, type TransactionParticipant } from "../storage/memory/boundary.ts";
 
 /** Storage message offsets, and the trim point, consumed by projection reads. */
-export { attachOffsets, horizonOf, offsetsOf } from "./read-offsets.ts";
+export { attachOffsets, horizonOf, keepHorizon, offsetsOf } from "./read-offsets.ts";
 
 /** Typed message decoding shared by the toolkit and projection reads. */
 export { decodeMessage } from "../toolkit/read-message.ts";
