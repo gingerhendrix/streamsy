@@ -190,8 +190,8 @@ A projection stops on `OffsetGone` unless you set [`onOffsetGone`](/docs/project
 - **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first trim or compact, of any stream. An older client reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
 - **Expose `stream-earliest-offset` to browsers.** If a browser on another origin reads the stream, add this header to the `exposedHeaders` of your [CORS policy](/docs/servers/http#browsers-and-cors). Without it the browser hides the header, and even an updated client reports `StreamGone`.
 - **Update every process that opens the database first.** The trim point needs a new [storage schema version](/docs/reference/storage/sql-storage#sqlstoragelayer). An older Streamsy version refuses to open the upgraded database.
-- **Let projections pass `through`.** A pinned unit whose messages are gone cannot run again, and fails with [`RangeUnreproducible`](/docs/projections/checkpoints#faults).
-- **Expect cached pages for some minutes.** HTTP caches can keep an old catch-up page for up to 6 minutes, so a reader can still get removed messages from one. A read from the start always asks the server.
+- **Let projections pass `through`.** Let every pinned projection unit settle before the trim. A retry of a pinned unit whose messages are gone can fail with [`RangeUnreproducible`](/docs/projections/checkpoints#faults).
+- **Expect cached pages for some minutes.** HTTP caches can keep an old catch-up page from an offset for up to 6 minutes, so a reader can still get removed messages from one. A read from the start always asks the server, and its `etag` changes with each trim or compact, so the reader gets the new page.
 - **Shrink SQLite files yourself.** SQLite keeps the freed pages for later writes. Run `VACUUM` after a large trim to [shrink the file](/docs/storage/sqlite#shrink-the-file).
 
 ## Forks

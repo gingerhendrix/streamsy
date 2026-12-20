@@ -156,7 +156,7 @@ const racyServer = Layer.mergeAll(
 
 ### Inputs with a sliding TTL
 
-A projection observes its inputs. It reads them with `touch: false`, so its reads do not renew the expiry of an input that was created with `ttlSeconds`, and they commit nothing. An attached binding over such an input runs for each write and then goes idle.
+A projection observes its inputs. It reads them with `touch: false`, so its reads do not renew the expiry of an input that was created with `ttlSeconds`, and they commit no renewal. An attached binding over such an input runs for each write and then goes idle.
 
 Only other readers and writers keep the input alive. A client read or an append renews the TTL as usual. An input that only a projection reads expires when its TTL runs out.
 

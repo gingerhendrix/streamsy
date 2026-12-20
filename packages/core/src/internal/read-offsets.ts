@@ -24,6 +24,15 @@ export const horizonOf = (result: Pick<ReadResult, "messages">): string | undefi
   return result[Horizon] as string | undefined;
 };
 
+/** Copy the trim point that `attachOffsets` recorded on `source` to a result built from it. */
+export const keepHorizon = <A extends object>(
+  target: A,
+  source: Pick<ReadResult, "messages">,
+): A =>
+  Horizon in source
+    ? Object.defineProperty(target, Horizon, { value: horizonOf(source), enumerable: false })
+    : target;
+
 export const offsetsOf = (
   result: Pick<ReadResult, "messages">,
 ): ReadonlyArray<string> | undefined => {

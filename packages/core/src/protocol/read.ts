@@ -6,7 +6,7 @@ import type { StreamId, StreamRecord } from "../schema/index.ts";
 import { StreamsyOffset } from "../schema/index.ts";
 import { ZERO_OFFSET, isStreamsyOffset, trimmedThrough } from "../offset/index.ts";
 import type { StorageShape } from "../storage/storage.ts";
-import { attachOffsets } from "../internal/read-offsets.ts";
+import { attachOffsets, keepHorizon } from "../internal/read-offsets.ts";
 import { streamSpan } from "./stream-span.ts";
 import { generateCursor } from "../policy/cursor-generator.ts";
 import { expireIfNeeded, touch } from "./expiry.ts";
@@ -184,13 +184,17 @@ export const readNext = Effect.fnUntraced(function* (
     return generateCursor({ now: () => now }, options.cursor, () => random);
   });
 
+  // A read from the start keeps the trim point, so an HTTP ETag can change with a trim.
   if (initial.result.messages.length > 0 || record.lifecycle.closed)
-    return {
-      ...initial.result,
-      upToDate: true,
-      timedOut: initial.result.messages.length === 0,
-      cursor: yield* cursor,
-    };
+    return keepHorizon(
+      {
+        ...initial.result,
+        upToDate: true,
+        timedOut: initial.result.messages.length === 0,
+        cursor: yield* cursor,
+      },
+      initial.result,
+    );
 
   const waited = yield* storage.changes(id).pipe(
     Stream.filter(
@@ -223,9 +227,12 @@ export const readNext = Effect.fnUntraced(function* (
     { touch: options.touch },
   );
 
-  return {
-    ...liveResult(latest),
-    timedOut: latest.result.messages.length === 0 && Option.isNone(waited),
-    cursor: yield* cursor,
-  };
+  return keepHorizon(
+    {
+      ...liveResult(latest),
+      timedOut: latest.result.messages.length === 0 && Option.isNone(waited),
+      cursor: yield* cursor,
+    },
+    latest.result,
+  );
 }, streamSpan("Protocol.readNext"));

@@ -3,7 +3,7 @@ import { HttpServerResponse } from "effect/http";
 import type { Reader } from "@streamsy/core/protocol";
 import type { StreamsFault } from "@streamsy/core";
 import type { StreamId } from "@streamsy/core";
-import { isStreamsyOffset } from "@streamsy/core/internal";
+import { horizonOf, isStreamsyOffset, keepHorizon } from "@streamsy/core/internal";
 import type { StartOffset } from "@streamsy/core";
 import * as Etags from "./etag-builder.ts";
 import * as MessageBody from "./message-body-codec.ts";
@@ -44,7 +44,10 @@ const drainReply = Effect.fn("Http.drainReply")(function* (
   if (offset === "-1") {
     const page = yield* reader.read(id, { offset, touch: false });
 
-    return { ...page, timedOut: page.messages.length === 0, cursor: next } satisfies ReadNextResult;
+    return keepHorizon(
+      { ...page, timedOut: page.messages.length === 0, cursor: next } satisfies ReadNextResult,
+      page,
+    );
   }
 
   const head = yield* reader.head(id);
@@ -147,7 +150,7 @@ export const read = Effect.fn("Http.read")(function* (
       ? yield* longPoll(reader, id, offset, query.cursor, touch, signal)
       : yield* reader
           .read(id, { offset, touch })
-          .pipe(Effect.map((batch) => ({ ...batch, cursor: undefined })));
+          .pipe(Effect.map((batch) => keepHorizon({ ...batch, cursor: undefined }, batch)));
 
   const headers = new Headers({ "stream-next-offset": result.nextOffset });
 
@@ -164,18 +167,19 @@ export const read = Effect.fn("Http.read")(function* (
     return responses.empty(204, headers);
   }
 
+  const fromStart = offset === undefined || offset === "-1";
+
   const etag = etags.forCatchUp(
     url.pathname,
     offset ?? "-1",
     result.nextOffset,
-
     result.closed,
+    fromStart ? horizonOf(result) : undefined,
   );
 
-  const cacheControl =
-    offset === undefined || offset === "-1"
-      ? responses.startCacheControl(visibility)
-      : responses.cacheControlForVisibility(visibility);
+  const cacheControl = fromStart
+    ? responses.startCacheControl(visibility)
+    : responses.cacheControlForVisibility(visibility);
 
   const literalNow = live && query.offset === "now";
   headers.set("cache-control", literalNow ? "no-store" : cacheControl);

@@ -557,7 +557,7 @@ An SSE response ends between batches after `sseDeadlineMs` (60 s by default, sca
 
 #### `Stream-Touch`
 
-By the Durable Streams protocol, each read that reaches the server renews the expiry of a stream created with `Stream-TTL`. `Stream-Touch: false` on a `GET` is a Streamsy extension that turns the renewal off for that request. The read then observes the stream: it does not move the expiry and commits nothing. It applies to catch-up reads, long polls and SSE responses. Any other value, or no header, keeps the renewal. A `HEAD` never renews.
+By the Durable Streams protocol, each read that reaches the server renews the expiry of a stream created with `Stream-TTL`. `Stream-Touch: false` on a `GET` is a Streamsy extension that turns the renewal off for that request. The read then observes the stream: it does not move the expiry and commits no renewal. A read of a stream whose expiry has already passed still deletes the stream, as any read does. It applies to catch-up reads, long polls and SSE responses. Any other value, or no header, keeps the renewal. A `HEAD` never renews.
 
 The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs/reference/core/options-and-results#readoptions). `RemoteStreams` sends it when a read passes `touch: false`, and every projection input read does. A server that ignores the header renews the TTL, so the header is always safe to send. A live read over `live=websocket` does not carry it. `Http.routes` lists `Stream-Touch` in its preflight `access-control-allow-headers`.
 

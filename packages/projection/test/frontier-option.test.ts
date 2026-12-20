@@ -211,51 +211,6 @@ layer(host)((it) => {
   );
 });
 
-layer(host)((it) => {
-  // RB-1: `Projection.forget` deletes the checkpoint and keeps the frontier stream. The rebuild
-  // starts again at producer seq 0 under the same producer id and epoch, and reads the history in
-  // fewer units than the first run. The frontier stream already holds the earlier sequences and
-  // answers Duplicate. The producer path moves past them, so later units still write rows.
-  it.effect("after Projection.forget, later appends get frontier rows (RB-1)", () =>
-    Effect.gen(function* () {
-      const input = Family.json("option/forget-input", { schema: Schema.String });
-
-      const projection = Projection.emit({
-        id: "option-forget",
-        inputs: { input },
-        outputs: {},
-        frontier: Progress,
-        emit: () => ({}),
-      }).singleton;
-
-      const progress = (yield* Progress).singleton;
-      yield* progress.create();
-      yield* Streams.create(input);
-
-      /** Append one item and run one unit over it. */
-      const step = (item: string) =>
-        Streams.append(input, [item]).pipe(Effect.tap(() => Projection.run(projection)));
-
-      // Three units: producer seqs 0, 1 and 2.
-      const a = yield* step("a");
-      const b = yield* step("b");
-      const c = yield* step("c");
-
-      yield* Projection.forget(projection);
-      // The rebuild reads a, b and c in one unit.
-      yield* Projection.run(projection);
-
-      const d = yield* step("d");
-      const e = yield* step("e");
-
-      expect(values((yield* progress.collect()).items, "stream")).toEqual(
-        Array.map([a, b, c, c, d, e], ({ offset }) => ({ stream: input.id, offset })),
-      );
-      yield* Frontier.await(progress, { stream: input.id, offset: e.offset });
-    }),
-  );
-});
-
 /** One message to a read, so a replay takes one unit for each message. */
 const paged = Family.withFamilies(
   CheckpointStore.layer.pipe(Layer.provideMerge(MemoryStorage.layerProtocol({ readLimit: 1 }))),

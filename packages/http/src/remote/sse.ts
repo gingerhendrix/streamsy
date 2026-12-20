@@ -19,6 +19,8 @@ type Open = (
 
 interface Connection {
   readonly scope: Scope.Closeable;
+  /** The `touch` flag the connection opened with. An omitted flag counts as true. */
+  readonly touch: boolean;
   pull?: ReadBatch;
   offset: string;
   cursor?: string;
@@ -45,7 +47,13 @@ const discard = (slot: Slot) =>
     return connection === undefined ? Effect.void : Scope.close(connection.scope, Exit.void);
   });
 
-/** Serialize pulls by stream. A caller at a different position gets a fresh connection. */
+/** The `touch` flag that a read asks for. An omitted flag renews the TTL. */
+const touchOf = (input: ReadNextOptions) => input.touch !== false;
+
+/**
+ * Serialize pulls by stream. A caller at a different position, or with a different `touch`
+ * flag, gets a fresh connection.
+ */
 export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFault>["readNext"] => {
   const slots = new Map<StreamId, Slot>();
 
@@ -97,7 +105,7 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
   const fresh = (id: StreamId, input: ReadNextOptions, slot: Slot) =>
     Effect.gen(function* () {
       const connection = yield* Scope.fork(owner).pipe(
-        Effect.map((scope): Connection => ({ scope, ...input })),
+        Effect.map((scope): Connection => ({ ...input, scope, touch: touchOf(input) })),
         Effect.tap((opened) =>
           Effect.sync(() => {
             slot.connection = opened;
@@ -123,6 +131,7 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
       if (
         connection?.pull !== undefined &&
         connection.offset === input.offset &&
+        connection.touch === touchOf(input) &&
         (input.cursor === undefined || connection.cursor === input.cursor)
       ) {
         const batch = yield* connection.pull.pipe(

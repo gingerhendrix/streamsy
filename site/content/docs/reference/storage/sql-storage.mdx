@@ -101,9 +101,7 @@ The store follows these rules:
 
 Version 4 supports prefix listing for `Projection.bindings`, startup inventory, and routed `Projection.retire` and `Projection.forget`. A range that contains a legacy hashed key without its full key fails with `OWNER_RECORDS_LIST_UNSUPPORTED`. The checkpoint store maps the fault to `UnsupportedComposition`. Point reads still work. Writing the original key restores listing for that record.
 
-Outside a transaction, listing is a plain read. Inside a MySQL transaction, a listing uses `FOR UPDATE` on the owner record range it reads, so transactions that list and then rewrite the same records run one after the other. At `READ COMMITTED`, these are exclusive locks on existing rows. Another host can insert a new binding for the same projection while the listing transaction is open. InnoDB also locks the first row past the range, which can belong to another binding.
-
-`list(prefix, { lock: false })` reads the range without locks, like a listing on Postgres or SQLite. At `REPEATABLE READ` it reads the transaction's snapshot, so it can miss a record committed after the first read. The first unit of a routed binding uses it to forget stale route records: it lists the binding's route records without locks, then reads each one by its key, which locks the row, and marks it forgotten only when it still exists. Memory storage ignores the option.
+Outside a transaction, listing is a plain read. Inside a MySQL transaction, a listing uses `FOR UPDATE` on the owner record range it reads, so transactions that list and then rewrite the same records run one after the other. At `READ COMMITTED`, these are exclusive locks on existing rows. Another host can insert a new binding for the same projection while the listing transaction is open.
 
 #### MySQL transactions
 
@@ -246,7 +244,6 @@ interface OwnerRecordsApi {
   readonly read: (key: string) => Effect.Effect<Option.Option<string>, StorageFault>;
   readonly list: (
     prefix: string,
-    options?: { readonly lock?: boolean },
   ) => Effect.Effect<ReadonlyArray<readonly [key: string, encoded: string]>, StorageFault>;
   readonly write: (key: string, encoded: string) => Effect.Effect<void, StorageFault>;
   readonly remove: (key: string) => Effect.Effect<void, StorageFault>;

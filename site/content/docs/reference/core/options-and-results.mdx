@@ -237,7 +237,7 @@ A read starts after `offset`, so the first message it returns is the one after `
 
 `offset` is a [`StartOffset`](/docs/reference/core/ids-and-offsets#startoffset). A server answers an offset that it did not issue with `InvalidReadRequest`.
 
-`touch` says whether the read renews the expiry of a stream created with `ttlSeconds`. It defaults to `true`, as the Durable Streams protocol asks. With `touch: false` the read observes the stream: it does not move the expiry and commits nothing. Projections read their inputs this way. Over HTTP the option is the [`Stream-Touch: false`](/docs/reference/http/protocol#stream-touch) request header.
+`touch` says whether the read renews the expiry of a stream created with `ttlSeconds`. It defaults to `true`, as the Durable Streams protocol asks. With `touch: false` the read observes the stream: it does not move the expiry and commits no renewal. A read of a stream whose expiry has already passed still deletes the stream, as any read does. Projections read their inputs this way. Over HTTP the option is the [`Stream-Touch: false`](/docs/reference/http/protocol#stream-touch) request header.
 
 ### `ReadNextOptions`
 
