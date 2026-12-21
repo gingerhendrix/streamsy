@@ -90,6 +90,11 @@ interface Connection {
   readonly openedAt: number;
   /** What the next `readNext` must pass to reuse this socket. */
   offset: string;
+  /**
+   * True for a connection opened at `"-1"`, until it delivers a message. An empty stream's
+   * page moves `offset` to its tail, but a caller that got no message can still ask for `"-1"`.
+   */
+  atStart: boolean;
   cursor?: string;
 }
 
@@ -246,6 +251,7 @@ export const socketReadNext = (
         decoder,
         openedAt: yield* Clock.currentTimeMillis,
         offset: input.offset,
+        atStart: input.offset === "-1",
         cursor: input.cursor,
       };
 
@@ -319,7 +325,10 @@ export const socketReadNext = (
           connection.offset = batch.nextOffset;
           connection.cursor = batch.cursor;
 
-          if (batch.messages.length > 0) slot.failures = 0;
+          if (batch.messages.length > 0) {
+            connection.atStart = false;
+            slot.failures = 0;
+          }
 
           if (batch.closed) yield* discard(slot);
         }),
@@ -356,7 +365,7 @@ export const socketReadNext = (
       // The SSE reuse rule: same offset, and the same cursor when the caller passes one.
       if (
         current !== undefined &&
-        current.offset === input.offset &&
+        (current.offset === input.offset || (current.atStart && input.offset === "-1")) &&
         (input.cursor === undefined || current.cursor === input.cursor)
       )
         return yield* settle(id, input, slot, current);
