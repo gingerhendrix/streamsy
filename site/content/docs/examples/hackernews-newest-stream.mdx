@@ -3,13 +3,13 @@ title: Hacker News newest
 description: A live feed of the 50 newest Hacker News stories where a Bun poller diffs into a Durable State stream with conditional appends and React follows it via TanStack DB.
 ---
 
-This example keeps a live list of the 50 newest Hacker News stories in the browser without page reloads. As scores, titles, or comment counts change—or as stories fall out of the top 50—rows update and disappear automatically.
+This example keeps a live list of the 50 newest Hacker News stories in the browser without page reloads. As scores, titles, or comment counts change, or as stories fall out of the top 50, rows update and disappear automatically.
 
 A Bun server polls the Hacker News API, folds its [Durable State stream](/docs/streams/durable-state) to diff against the latest 50 stories, appends only the changes with `Projection.decide`, and serves the stream read-only to a React + TanStack DB client.
 
 ![The Hacker News newest example page. A header shows the row count, the changed count, the poll interval and the poller state. Below it is a list of the newest stories with points, author, age and comment count.](/docs/examples/hackernews-newest.png)
 
-The full source lives in [`examples/hackernews-newest-stream`](https://github.com/gingerhendrix/streamsy/tree/main/examples/hackernews-newest-stream). Its README documents environment variables, the status/poll API, and the offline smoke test.
+The full source lives in [`examples/hackernews-newest-stream`](https://github.com/gingerhendrix/streamsy/tree/main/examples/hackernews-newest-stream). Its README documents environment variables, the status and poll API, and the offline smoke test.
 
 ## Run it
 
@@ -21,7 +21,7 @@ bun run build
 bun run --cwd examples/hackernews-newest-stream dev
 ```
 
-Open `http://localhost:1339`. Streams persist in `.data/hackernews.sqlite` by default; set `HN_DB=memory` to run in memory. You can also inspect the raw Durable State stream with `curl`:
+Open `http://localhost:1339`. Streams persist in `.data/hackernews.sqlite` by default. Set `HN_DB=memory` to run in memory. You can also inspect the raw Durable State stream with `curl`:
 
 ```bash
 curl -i 'http://localhost:1339/state/newest?offset=-1'
@@ -33,7 +33,7 @@ curl -i 'http://localhost:1339/state/newest?offset=-1'
 
 This app is the working reference for the [read, decide, append](/docs/projections/state#read-decide-append) pattern over a Durable State stream:
 
-1. **Fetch once, reconcile via `Projection.decide`.** On each poll pass, the server fetches the 50 newest stories from Hacker News once, then runs `Projection.decide` over `newestRows` (an unattached `Projection.fold` of `HackerNewsStories`). `diffNewest` compares the folded rows with the fetched stories and produces only the needed upserts and deletes—appending nothing when nothing changed.
+1. **Fetch once, reconcile via `Projection.decide`.** On each poll pass, the server fetches the 50 newest stories from Hacker News once, then runs `Projection.decide` over `newestRows` (an unattached `Projection.fold` of `HackerNewsStories`). `diffNewest` compares the folded rows with the fetched stories and produces only the needed upserts and deletes, appending nothing when nothing changed.
 2. **Retry conflicts without re-fetching.** If another writer moved `hackernews/newest` before the append landed, `Projection.decide` catches `OffsetMismatch`, refolds the updated tail, re-diffs against the same `fetched` snapshot, and retries up to three times via a custom `Schedule`.
 3. **Serve read-only and tail in the browser.** [`Http.mount`](/docs/servers/http#mount-a-stream) publishes `HackerNewsStories` read-only at `/state/newest` on the same origin as the UI (so no CORS middleware is needed). The browser opens it with `createStreamDB` from `@durable-streams/state` over long polling and renders directly from TanStack DB's `useLiveQuery`.
 
@@ -160,7 +160,7 @@ const serverLayer = Http.serve(app).pipe(
 BunRuntime.runMain(Layer.launch(serverLayer), { teardown: Http.teardown });
 ```
 
-On the browser side, `createStateSchema` reuses the Effect `HackerNewsStory` schema, `createStreamDB` tails `/state/newest` over long polling, and React reads live updates with `useLiveQuery`—no custom polling or fetch code needed:
+On the browser side, `createStateSchema` reuses the Effect `HackerNewsStory` schema, `createStreamDB` tails `/state/newest` over long polling, and React reads live updates with `useLiveQuery` with no custom polling or fetch code:
 
 ```ts title="src/state-schema.ts"
 export const hackerNewsState = createStateSchema({
@@ -205,12 +205,12 @@ See [Expose streams over HTTP](/docs/servers/http) and [Conditional writes](/doc
 ### Production notes
 
 - **No snapshots or checkpoints yet.** Because `newestRows` has no background follower, each `Projection.decide` folds from the start of the stream, and fresh browser loads replay every retained event from `-1`. Adding a background checkpoint (via `Projection.attach`) bounds poller folds, and State snapshots avoid unbounded browser replay.
-- **Compaction vs. retention.** Trimming old events without writing a snapshot would drop active stories; pair any retention limit with periodic snapshots.
+- **Compaction versus retention.** Trimming old events without writing a snapshot would drop active stories. Pair any retention limit with periodic snapshots.
 - **Multiple pollers and freshness.** `expectedOffset` prevents conflicting writes from corrupting the stream, but it does not order fetches from two independent poller processes by recency. Keep a single leader poller in production.
-- **Server reset handling.** After a stream `reset`, reload the page to reopen the collection from `-1`; automatic reopening is not wired up here. Note also that `@durable-streams/state` 0.3.2 merges upserts onto existing keys, so omitted fields retain prior browser values.
+- **Server reset handling.** After a stream `reset`, reload the page to reopen the collection from `-1`. Automatic reopening is not wired up here. `@durable-streams/state` 0.3.2 also merges upserts onto existing keys, so omitted fields retain prior browser values.
 
 ### Related examples
 
-- [Issue tracker](/docs/examples/issue-tracker) — adds optimistic browser mutations with `txid` confirmation and rollback on top of `createStreamDB` + TanStack DB.
-- [Folder sync](/docs/examples/folder-sync) — scales Durable State streams across many folders with a frontier stream, sync CLI, and FTS5 search.
-- [Todo](/docs/examples/todo) — uses `Projection.attach` so `Projection.decide` starts from a saved checkpoint instead of folding from the start.
+- [Issue tracker](/docs/examples/issue-tracker): Adds optimistic browser mutations with `txid` confirmation and rollback on top of `createStreamDB` and TanStack DB.
+- [Folder sync](/docs/examples/folder-sync): Scales Durable State streams across many folders with a frontier stream, sync CLI, and FTS5 search.
+- [Todo](/docs/examples/todo): Uses `Projection.attach` so `Projection.decide` starts from a saved checkpoint instead of folding from the start.

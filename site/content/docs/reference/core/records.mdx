@@ -98,7 +98,7 @@ same<StreamLifecycle, Core.StreamLifecycle>(true);
 | `lastSeq`       | The last `Stream-Seq` that an append sent. The next `Stream-Seq` must sort after it                        |
 | `closed`        | `true` when the stream is closed and takes no more appends                                                 |
 | `closedAt`      | The time of the close, in milliseconds since the Unix epoch                                                |
-| `forkedFrom`    | The id of the source stream of a fork                                                                      |
+| `forkedFrom`    | The ID of the source stream of a fork                                                                      |
 | `forkOffset`    | The offset in the source at which the fork starts                                                          |
 | `forkSubOffset` | The `forkSubOffset` option of the fork, when it was set                                                    |
 | `softDeleted`   | `true` when the stream was deleted and the store keeps it for its forks                                    |
@@ -179,7 +179,7 @@ interface ChangeSnapshot {
 same<ChangeSnapshot, Core.ChangeSnapshot>(true);
 ```
 
-`ChangeSnapshot` is the state of a stream that `StorageShape.changes` emits. `present` is `false` when no record has the id. `currentOffset`, `closed`, and `softDeleted` copy the fields of the record. A reader compares a snapshot with the state it saw before, because a snapshot with no change is valid.
+`ChangeSnapshot` is the state of a stream that `StorageShape.changes` emits. `present` is `false` when no record has the ID. `currentOffset`, `closed`, and `softDeleted` copy the fields of the record. A reader compares a snapshot with the state it saw before, because a snapshot with no change is valid.
 
 ## Writes
 

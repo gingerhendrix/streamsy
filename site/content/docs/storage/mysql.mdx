@@ -9,11 +9,11 @@ Use MySQL when multiple processes need to share a MySQL database. `SqlStorage.la
 
 Check these MySQL requirements before deploying:
 
-- **MySQL version:** Requires **MySQL 8.0.17 or later** for the `utf8mb4_0900_bin` collation. The dialect test suites ran against MySQL 8.4.11; versions 8.0.17 through 8.4.10 remain untested. See [MySQL Unicode collations](https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-sets.html).
+- **MySQL version:** Requires **MySQL 8.0.17 or later** for the `utf8mb4_0900_bin` collation. The dialect test suites ran against MySQL 8.4.11. Versions 8.0.17 through 8.4.10 remain untested. See [MySQL Unicode collations](https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-sets.html).
 - **Matching package versions:** Install `@streamsy/storage` at the same version as `@streamsy/views` so transaction isolation matches what Views expects.
 - **Strict `sql_mode`:** Keep MySQL's `sql_mode` strict so overlong binary values are rejected instead of silently truncated. See [MySQL binary column types](https://dev.mysql.com/doc/refman/8.4/en/binary-varbinary.html).
 - **Packet limits:** MySQL closes the connection on packets larger than `max_allowed_packet`. Size both client and server packet limits for the rows and batches your app writes. See [MySQL packet limits](https://dev.mysql.com/doc/refman/8.4/en/packet-too-large.html).
-- **Multi-statement & autocommit:** Keep the session in autocommit with multi-statement requests enabled (the default in `@effect/sql-mysql2`; do not disable with `-MULTI_STATEMENTS`).
+- **Multi-statement and autocommit:** Keep the session in autocommit with multi-statement requests enabled (the default in `@effect/sql-mysql2`). Do not disable it with `-MULTI_STATEMENTS`.
 - **Binary logging:** If binary logging is enabled, use `binlog_format=ROW` or `MIXED`.
 
 ## Connect with `SqlStorage`
@@ -31,7 +31,7 @@ export const storage = SqlStorage.layer(shop, {
 });
 ```
 
-`SqlStorage.layer` builds the `MysqlClient` with a new `Reactivity` that the storage owner shares, so commits wake in-process readers immediately; commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
+`SqlStorage.layer` builds the `MysqlClient` with a new `Reactivity` that the storage owner shares, so commits wake in-process readers immediately. Commits from other processes are picked up within `repairIntervalMs` (default `1 s`).
 
 ## Transactions and `READ COMMITTED`
 
@@ -73,26 +73,26 @@ export const runShop = (databaseUrl: string, shopId: string) => {
 };
 ```
 
-Create the input stream for `shopId` before running the circuit. Several hosts can share one MySQL database, but assign **one writer per binding** and stop and drain runners before lifecycle operations—see [One writer](/docs/projections/checkpoints#one-writer) and [Lifecycle and rebuilds](/docs/views/lifecycle). For the SQL transaction-context requirement, see [Transaction context](/docs/storage/sqlite#transaction-context).
+Create the input stream for `shopId` before running the circuit. Several hosts can share one MySQL database, but assign **one writer per binding** and stop and drain runners before lifecycle operations. See [One writer](/docs/projections/checkpoints#one-writer) and [Lifecycle and rebuilds](/docs/views/lifecycle). For the SQL transaction-context requirement, see [Transaction context](/docs/storage/sqlite#transaction-context).
 
 ## Migrations and stored state
 
 MySQL commits DDL one statement at a time, so Streamsy coordinates concurrent startup migrations with named locks (`GET_LOCK`, 30-second timeout):
 
-- **Streams storage (`SqlStorage.layer`):** Migrates automatically to schema version `5`. An older Streamsy version refuses to open the upgraded database, so stop older processes before starting the new host and keep a backup if you may need to roll back. See [SQL storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). Durable projection ids are capped at 255 Unicode code points, stream ids at 512, and producer ids at 255.
+- **Streams storage (`SqlStorage.layer`):** Migrates automatically to schema version `5`. An older Streamsy version refuses to open the upgraded database, so stop older processes before starting the new host and keep a backup if you may need to roll back. See [SQL storage migrations](/docs/reference/storage/sql-storage#sqlstoragelayer). Durable projection IDs are capped at 255 Unicode code points, stream IDs at 512, and producer IDs at 255.
 - **`StateTable.migrate`:** Creates `streamsy_state_heads` and `streamsy_state_rows` using `utf8mb4_0900_bin` byte ordering (matching SQLite, Postgres, and memory). Concurrent units applying the same stream serialize on the stream's head row lock.
-- **`View.migrate`:** Reserves one connection and takes the named lock `streamsy_view_layout` (waiting up to 30 s). **Call `View.migrate` outside a transaction**—calling it inside a transaction requires a second pool connection and hangs if the pool has none. The layout table tracks layout version `1` alongside the five Views operator tables; a newer layout fails with a non-retryable `StorageFault` (`operation: "views.migrate"`), and a lock not acquired in 30 s fails with a retryable one. You can safely rerun `View.migrate` after an interrupted startup.
+- **`View.migrate`:** Reserves one connection and takes the named lock `streamsy_view_layout` (waiting up to 30 s). **Call `View.migrate` outside a transaction.** Calling it inside a transaction requires a second pool connection and hangs if the pool has none. The layout table tracks layout version `1` alongside the five Views operator tables. A newer layout fails with a non-retryable `StorageFault` (`operation: "views.migrate"`), and a lock not acquired in 30 s fails with a retryable `StorageFault`. You can safely rerun `View.migrate` after an interrupted startup.
 
 ## Keys, identifiers, and lookup cost
 
 ### State table key limits
 
-InnoDB caps primary keys at 3,072 bytes, and the 512-character stream id uses 2,048 bytes under `utf8mb4`:
+InnoDB caps primary keys at 3,072 bytes, and the 512-character stream ID uses 2,048 bytes under `utf8mb4`:
 
 - **Collection names:** at most **64 Unicode code points**.
 - **Row keys:** at most **192 Unicode code points** (192 emoji fit).
 - A table run that encounters an upsert past either limit fails before writing with a non-retryable `ProjectionFault` with phase `handler` and reason `InvalidRecord`. `StateTable.rebuild` cannot recover because it replays the same message. Enforce limits at write time.
-- Deletes of overlong keys are no-ops, and `get` / `getMany` return absent.
+- Deletes of overlong keys are no-ops, and `get` and `getMany` return absent.
 - `FoldByKey.process` validates keys before appending and fails with `OutputRejected` so invalid rows never enter the State stream.
 
 ### Views key and identifier limits
@@ -103,10 +103,10 @@ InnoDB caps primary keys at 3,072 bytes, and the 512-character stream id uses 2,
 
 ### Ordered lookup cost
 
-Like Postgres, MySQL Views operator tables use SHA-256 digests for equality lookups, retain full row/output/owner keys as bytes, and index the first 1,024 bytes of `sortKey + 0x00 + rowKey`. See [Postgres ordered lookup cost](/docs/storage/postgres#ordered-lookup-cost) for how shared prefixes affect bounded lookups.
+Like Postgres, MySQL Views operator tables use SHA-256 digests for equality lookups, retain full row, output, and owner keys as bytes, and index the first 1,024 bytes of `sortKey + 0x00 + rowKey`. See [Postgres ordered lookup cost](/docs/storage/postgres#ordered-lookup-cost) for how shared prefixes affect bounded lookups.
 
 ## Next steps
 
-- [`SqlStorage` reference](/docs/reference/storage/sql-storage) — MySQL transaction isolation, owner record listing, and migration details
-- [Postgres](/docs/storage/postgres) — shared Postgres databases
-- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects) — Bun, Node, Deno, and Cloudflare Durable Objects
+- [`SqlStorage` reference](/docs/reference/storage/sql-storage): MySQL transaction isolation, owner record listing, and migration details.
+- [Postgres](/docs/storage/postgres): Shared Postgres databases.
+- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects): Bun, Node, Deno, and Cloudflare Durable Objects.

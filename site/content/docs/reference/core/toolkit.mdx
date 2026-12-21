@@ -47,7 +47,7 @@ interface Batch<A> {
 same<Batch<string>, Core.Batch<string>>(true);
 ```
 
-A `Batch` holds decoded items and the position at the end of the stored page. `read` and `follow` return a stream of batches. A batch is the unit of a read because it holds the offset: items have no offset of their own. `offset` is the `nextOffset` of the [`ReadResult`](/docs/reference/core/options-and-results#readresult), and `upToDate` and `closed` mean the same as there. To continue reading later, pass `offset` as the `offset` of the next read.
+A `Batch` holds decoded items and the position at the end of the stored page. `read` and `follow` return a stream of batches. A batch is the unit of a read because it holds the offset, while individual items have no offset of their own. `offset` is the `nextOffset` of the [`ReadResult`](/docs/reference/core/options-and-results#readresult), and `upToDate` and `closed` mean the same as there. To continue reading later, pass `offset` as the `offset` of the next read.
 
 `follow` can emit an empty batch after a page of skipped State changes or when the stream closes.
 
@@ -100,7 +100,7 @@ interface Collected<A> {
 same<Collected<string>, Core.Collected<string>>(true);
 ```
 
-`collect` returns a `Collected`: every item up to the tail, and the tail that the read reached as `offset`. Pass `offset` as `expectedOffset` to make a [conditional write](/docs/streams/write#conditional-writes), or as the `offset` of a later read.
+`collect` returns a `Collected` holding every item up to the tail and the tail that the read reached as `offset`. Pass `offset` as `expectedOffset` to make a [conditional write](/docs/streams/write#conditional-writes), or as the `offset` of a later read.
 
 ### `Folded`
 
@@ -118,7 +118,7 @@ interface Folded<S> {
 same<Folded<number>, Core.Folded<number>>(true);
 ```
 
-`fold` returns a `Folded`: the folded value as `state`, and the tail that the read reached as `offset`. To continue the fold later, pass `state` as `initial` and `offset` as `offset` in the options of the next `fold`. See [Fold](/docs/streams/read#fold).
+`fold` returns a `Folded` holding the folded value as `state` and the tail that the read reached as `offset`. To continue the fold later, pass `state` as `initial` and `offset` as `offset` in the options of the next `fold`. See [Fold](/docs/streams/read#fold).
 
 ### `DecideSpec`
 
@@ -338,4 +338,4 @@ type TrimFailure = TrimError | StreamsFault;
 same<TrimFailure, Core.TrimFailure>(true);
 ```
 
-`trim` and `compact` fail with `TrimFailure`. The `compact` of a JSON or bytes handle adds `EncodeFault` and the errors of `replace`.
+`trim` and `compact` fail with `TrimFailure`. The `compact` of a JSON or byte handle adds `EncodeFault` and the errors of `replace`.

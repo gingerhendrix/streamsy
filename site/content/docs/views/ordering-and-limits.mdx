@@ -23,17 +23,17 @@ String comparisons (`eq`, `ne`, `in`, `gt`, `gte`, `lt`, `lte`), `View.min`, `Vi
 Rules for `top`:
 
 - `limit` must be a finite positive integer.
-- `by` must end with `View.key.asc()`, the relation key. On a source, or a source with only `where` filters between it and `top`, the ascending source key field also works, such as `row.orderId.asc()` or `row.slug.asc()`. After `select`, a join, `concat`, `closure` or `groupBy`, use `View.key.asc()`. Any other final term throws `PlanCheckFailed` (`code: "unstable-top-order"`) at declaration.
+- `by` must end with `View.key.asc()`, the relation key. On a source, or a source with only `where` filters between it and `top`, the ascending source key field also works, such as `row.orderId.asc()` or `row.slug.asc()`. After `select`, a join, `concat`, `closure`, or `groupBy`, use `View.key.asc()`. Any other final term throws `PlanCheckFailed` (`code: "unstable-top-order"`) at declaration.
 - Every sort term must be present on every row. The typed API has no `asc` or `desc` on an optional field. A plan built without the types passes the declaration check, and a row without the field then fails its unit with `ViewDataFault` (reason `AbsentValue`).
-- `top` emits a keyed State collection, not a ranked array—`StateTable.list` returns rows in wire-key order rather than `top` sort order.
+- `top` emits a keyed State collection, not a ranked array. `StateTable.list` returns rows in wire-key order rather than `top` sort order.
 
 ## Bounding fan-out with `maxAffectedKeys`
 
-Set `maxAffectedKeys` on `View.circuit`, `View.circuitOutputs` or `View.live` to a positive safe integer to cap the number of distinct changed relation keys processed in a single unit (including intermediate relation keys). Joins also check candidate match counts before materializing large outputs.
+Set `maxAffectedKeys` on `View.circuit`, `View.circuitOutputs`, or `View.live` to a positive safe integer to cap the number of distinct changed relation keys processed in a single unit (including intermediate relation keys). Joins also check candidate match counts before materializing large outputs.
 
 - **Validation:** Non-positive or non-integer values throw `PlanCheckFailed` (`code: "invalid-option"`) at declaration time.
 - **Rollback on breach:** Exceeding `maxAffectedKeys` rolls back the entire unit (leaving operator state, output streams, and checkpoint unchanged) and fails with a non-retryable `ViewDataFault` naming the offending key, with the reason `AffectedKeysExceeded`.
-- **Safe to tune:** `maxAffectedKeys` is excluded from the plan hash—you can raise it and retry without raising `generation`.
+- **Safe to tune:** `maxAffectedKeys` is excluded from the plan hash. You can raise it and retry without raising `generation`.
 - **What it bounds:** It bounds _changed_ keys, not unchanged rows scanned by an operator (for example recomputing a fractional sum still reads the group's rows, and `View.list` does not cap group size).
 - **`closure` fan-out:** For [`closure`](/docs/views/relations#ancestor-hierarchies-with-closure), Views inspects candidate nodes within `maxDepth - 1` edges below each changed edge in both graph images. Reparenting a subtree of `s` nodes between chains of heights `h1` and `h2` can touch up to `s * (min(h1, maxDepth) + min(h2, maxDepth))` closure rows, all counting toward `maxAffectedKeys`. When `part` is used, each descendant's stored paths grow quadratically up to `maxDepth`, and an untruncated chain's total path storage grows cubically with height.
 
@@ -41,17 +41,17 @@ Set `maxAffectedKeys` on `View.circuit`, `View.circuitOutputs` or `View.live` to
 
 Every declaration mistake throws `PlanCheckFailed`, whose message lists each issue with its code. Running a unit can fail with `CircuitError` (`ViewPlanChanged | ViewDataFault | ProjectionFault`). A `View.live` reader fails with `LiveError` (`ViewDataFault | ProjectionFault`), and a `View.local` call with `ViewDataFault | ViewClosed`:
 
-| Fault             | Retryable                  | When it happens                                                                                                                                                                                                                       |
-| ----------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ViewPlanChanged` | No                         | The declared plan hash differs from the one the binding stored (`id`, `generation`, `params`, `stored`, `requested`). Commits nothing                                                                                                 |
-| `ViewDataFault`   | No                         | A row failed in a view (`output`, `view`, `operator`, `key`). `reason` says why, such as `AffectedKeysExceeded`, `KeyMismatch`, `AbsentValue`, `UnroutableRow` or `FunctionFailed` for a `View.fn` that threw. Rolls back the unit    |
-| `ViewClosed`      | No                         | A `View.local` call on a closed circuit or host (`id`)                                                                                                                                                                                |
-| `PlanCheckFailed` | No (thrown at declaration) | A declaration mistake (`issues` with `code`, optional `output`, `view` and `operator`, `path`, `message`). `View.saved` on a `View.circuit` binding with a routed output also dies with it at run time (`code: "routed-output-read"`) |
-| `ProjectionFault` | By reason                  | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                   |
+| Fault             | Retryable                  | When it happens                                                                                                                                                                                                                        |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ViewPlanChanged` | No                         | The declared plan hash differs from the one the binding stored (`id`, `generation`, `params`, `stored`, `requested`). Commits nothing                                                                                                  |
+| `ViewDataFault`   | No                         | A row failed in a view (`output`, `view`, `operator`, `key`). `reason` says why, such as `AffectedKeysExceeded`, `KeyMismatch`, `AbsentValue`, `UnroutableRow`, or `FunctionFailed` for a `View.fn` that threw. Rolls back the unit    |
+| `ViewClosed`      | No                         | A `View.local` call on a closed circuit or host (`id`)                                                                                                                                                                                 |
+| `PlanCheckFailed` | No (thrown at declaration) | A declaration mistake (`issues` with `code`, optional `output`, `view`, and `operator`, `path`, `message`). `View.saved` on a `View.circuit` binding with a routed output also dies with it at run time (`code: "routed-output-read"`) |
+| `ProjectionFault` | By reason                  | Storage, checkpoint, output, identity, or retirement faults from `@streamsy/projection`. See [`ProjectionFault`](/docs/reference/projection/faults)                                                                                    |
 
 Each views error has `isRetryable: false`. A defect in an operator, a missing owner transaction, or param codecs that do not round-trip are defects, not failures.
 
-Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`ViewPlanChanged`, `ViewDataFault`, and non-retryable `ProjectionFault` reasons such as `IdentityMismatch`, `OutputRejected`, or `RetiredGeneration`) stop only the affected binding and record the failure in `Projection.Registry`; other bindings keep running.
+Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`ViewPlanChanged`, `ViewDataFault`, and non-retryable `ProjectionFault` reasons such as `IdentityMismatch`, `OutputRejected`, or `RetiredGeneration`) stop only the affected binding and record the failure in `Projection.Registry`. Other bindings keep running.
 
 ## Pre-1.0 storage layout rule
 
@@ -64,11 +64,11 @@ Under `Projection.attach` and `ProjectionWakeup.attach`, non-retryable faults (`
 - **JSON object rows:** Input collection values must be JSON objects, and collection codecs must require no Effect services.
 - **Equi-joins only:** Join conditions must compare equality (`eq`) between a left-only expression and a right-only expression.
 - **Closure string keys:** `closure` requires string relation keys and string `parent` expressions.
-- **Separate binding namespaces:** Each binding parameter tuple runs in its own isolated operator-state namespace; dynamic parameters-as-data across bindings are not supported.
+- **Separate binding namespaces:** Each binding parameter tuple runs in its own isolated operator-state namespace. Dynamic parameters-as-data across bindings are not supported.
 - **Unsupported features:** `avg`, `distinct`, fact-stream folds, and `old_value` on emitted upserts are not supported.
 
 ## Next steps
 
-- [Lifecycle and rebuilds](/docs/views/lifecycle) — recovering from `ViewPlanChanged` and rolling out new generations
-- [Storage](/docs/storage) — backend-specific transaction, migration, and key limits
-- [`@streamsy/views` reference](/docs/reference/views) — full fault and option types
+- [Lifecycle and rebuilds](/docs/views/lifecycle): Recovering from `ViewPlanChanged` and rolling out new generations.
+- [Storage](/docs/storage): Backend-specific transaction, migration, and key limits.
+- [`@streamsy/views` reference](/docs/reference/views): Full fault and option types.

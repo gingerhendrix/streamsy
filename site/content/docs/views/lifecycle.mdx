@@ -13,9 +13,9 @@ Each binding's operator state lives in a namespace identified by its circuit `id
 
 On every subsequent unit in that namespace, the circuit verifies that the declared plan hash matches the stored hash:
 
-- **Mismatch stops safely:** If the hashes differ, the unit fails before committing with a non-retryable `ViewPlanChanged`, which names the circuit `id`, `generation` and `params`. Operator state, output streams, and checkpoints stay untouched, and attached runners stop only the affected binding.
+- **Mismatch stops safely:** If the hashes differ, the unit fails before committing with a non-retryable `ViewPlanChanged`, which names the circuit `id`, `generation`, and `params`. Operator state, output streams, and checkpoints stay untouched, and attached runners stop only the affected binding.
 - **What keeps the hash stable:** Reordering view keys or object properties, or changing `maxAffectedKeys`, preserves the plan hash.
-- **What requires a new generation:** Any change to operators, expressions, `View.fn` version, or parameter names changes the hash. Collection codec changes are _not_ part of the plan hash—raise `generation` manually whenever a codec changes.
+- **What requires a new generation:** Any change to operators, expressions, `View.fn` version, or parameter names changes the hash. Collection codec changes are _not_ part of the plan hash. Raise `generation` manually whenever a codec changes.
 
 ## Option 1: Upgrade in place with a raised generation
 
@@ -31,13 +31,13 @@ export const smoke = Effect.gen(function* () {
 }).pipe(Effect.provide(host));
 ```
 
-Because `ShopViews` is wrapped with `Projection.perGeneration`, generation `2` writes to `shop/main/views/g/2` while generation `1` (`shop/main/views/g/1`) stays untouched. Rows filtered out by the new plan simply never appear in generation `2`.
+Because `ShopViews` is wrapped with `Projection.perGeneration`, generation `2` writes to `shop/main/views/g/2` while generation `1` (`shop/main/views/g/1`) stays untouched. Rows filtered out by the new plan never appear in generation `2`.
 
 `View.saved(rebuilt.at(params))` reads the rows of generation `2`, and `View.saved(initial)` still reads generation `1`. Each binding carries its own generation. See [Read the saved rows](/docs/views/declare-and-run#read-the-saved-rows).
 
-On startup, `Projection.attach` and `ProjectionWakeup.attach` inspect the checkpoint inventory for the circuit `id` (or use a custom `bindings` Effect you supply) and automatically queue bindings that have a live checkpoint at an older generation but none at the new generation—plus `{}` for parameterless circuits. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
+On startup, `Projection.attach` and `ProjectionWakeup.attach` inspect the checkpoint inventory for the circuit `id` (or use a custom `bindings` Effect you supply) and automatically queue bindings that have a live checkpoint at an older generation but none at the new generation, plus `{}` for parameterless circuits. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
 
-Before queuing startup replay, the runner creates fixed wrapped output streams; routed streams are created on demand during units. Keep readers and output `StateTable` bindings pinned to generation `1` until replay finishes—see [Check replay progress](/docs/projections/rebuild#check-replay-progress).
+Before queuing startup replay, the runner creates fixed wrapped output streams. Routed streams are created on demand during units. Keep readers and output `StateTable` bindings pinned to generation `1` until replay finishes. See [Check replay progress](/docs/projections/rebuild#check-replay-progress).
 
 ## Option 2: Zero-downtime side-by-side cutover
 
@@ -105,7 +105,7 @@ Why both `id` and `generation` must differ:
 2. **Deploy 2 (switch readers):** Point readers and output `StateTable` bindings to generation `2`. Stop attaching `shopViewsV1`, but keep its declaration in code until retirement finishes.
 3. **Retire and Deploy 3 (clean up):** After old runners have stopped and drained, call `Projection.retire` on each `shopViewsV1` binding (and clear any old `StateTable` cache). Then remove `shopViewsV1` from code.
 
-Open readers on generation `1` keep seeing a consistent snapshot until retirement. Retiring with `streams: "close"` lets open readers observe a clean stream close; retiring with `streams: "remove"` (the default) deletes the stream so subsequent reads fail with `StreamNotFound`.
+Open readers on generation `1` keep seeing a consistent snapshot until retirement. Retiring with `streams: "close"` lets open readers observe a clean stream close. Retiring with `streams: "remove"` (the default) deletes the stream so subsequent reads fail with `StreamNotFound`.
 
 ## Roll back before retirement
 
@@ -120,7 +120,7 @@ The older generation picks up from its saved checkpoint and continues writing to
 
 ## Forget versus retire
 
-Always **stop and drain all runners** for a binding before calling `Projection.forget` or `Projection.retire`—an active or pinned runner can still append to an open stream.
+Always **stop and drain all runners** for a binding before calling `Projection.forget` or `Projection.retire`. An active or pinned runner can still append to an open stream.
 
 | Operation                                            | Checkpoint                                                   | Operator state                   | Owned output streams | Route records                                      | Later run of same generation             |
 | ---------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- | -------------------- | -------------------------------------------------- | ---------------------------------------- |
@@ -162,11 +162,11 @@ In one transaction, `retire` writes the checkpoint tombstone, clears the binding
 
 Both `forget` and `retire` clear the binding's operator state using the active backend:
 
-| Backend                  | What gets cleared                                                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| SQLite / Durable Objects | Deletes the binding's rows from the five Views tables by namespace; tables stay in place                                             |
-| Postgres and MySQL       | Deletes the binding's rows from the five operator tables by namespace digest; `streamsy_view_layout` and its version row stay intact |
-| Memory                   | Removes the namespace from the heap; tombstones live in memory until the host scope closes                                           |
+| Backend                    | What gets cleared                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| SQLite and Durable Objects | Deletes the binding's rows from the five Views tables by namespace. The tables stay in place                                         |
+| Postgres and MySQL         | Deletes the binding's rows from the five operator tables by namespace digest. `streamsy_view_layout` and its version row stay intact |
+| Memory                     | Removes the namespace from the heap. Tombstones live in memory until the host scope closes                                           |
 
 ## Cascade to downstream circuits
 
@@ -218,5 +218,5 @@ When the upstream circuit moves from generation `1` to generation `2`, move the 
 
 ## Next steps
 
-- [Rebuild a projection](/docs/projections/rebuild) — binding inventory selection and replay progress checks
-- [Ordering and limits](/docs/views/ordering-and-limits) — pre-1.0 layout upgrade rules, `maxAffectedKeys`, and faults
+- [Rebuild a projection](/docs/projections/rebuild): Binding inventory selection and replay progress checks.
+- [Ordering and limits](/docs/views/ordering-and-limits): Pre-1.0 layout upgrade rules, `maxAffectedKeys`, and faults.

@@ -30,7 +30,7 @@ const head = await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.l
 
 ### Performance note
 
-At the start of each outer transaction (or standalone mutation), `MemoryStorage` copies the owner's stream state—including stored message bytes—into a transaction draft so rollbacks are clean. Append and unit cost therefore grow with the total size of the store. For an in-memory host on Bun that scales to larger workloads without copying on every write, use `BunStorage.layer` with `filename: ":memory:"`. Its State tables and Views then live in SQLite too.
+At the start of each outer transaction or standalone mutation, `MemoryStorage` copies the owner's stream state (including stored message bytes) into a transaction draft so rollbacks are clean. Append and unit cost therefore grow with the total size of the store. For an in-memory host on Bun that scales to larger workloads without copying on every write, use `BunStorage.layer` with `filename: ":memory:"`. Its State tables and Views then live in SQLite too.
 
 ### Options
 
@@ -41,7 +41,7 @@ At the start of each outer transaction (or standalone mutation), `MemoryStorage`
 | `readLimit`         | Largest catch-up page. Default `1000` messages                                                                               |
 | `longPollTimeoutMs` | Longest long-poll wait. Default `30 s`                                                                                       |
 
-By default, `MemoryStorage` enables every storage capability: chained forks, multi-stream atomic mutations, push wakes on commit, and an indexed expiry map. Setting `constrained: true` turns those down to the minimum capabilities any adapter may provide—run your test suite once with `constrained: true` to confirm your code does not rely on optional capabilities. See [Capabilities](/docs/storage/adapter#capabilities) and [`MemoryStorage`](/docs/reference/core/memory-storage).
+By default, `MemoryStorage` enables every storage capability: chained forks, multi-stream atomic mutations, push wakes on commit, and an indexed expiry map. Setting `constrained: true` lowers those to the minimum capabilities any adapter may provide. Run your test suite once with `constrained: true` to confirm your code does not rely on optional capabilities. See [Capabilities](/docs/storage/adapter#capabilities) and [`MemoryStorage`](/docs/reference/core/memory-storage).
 
 ## Testing
 
@@ -51,7 +51,7 @@ For protocol-level and custom adapter tests, `@streamsy/core/testing` exports `l
 
 ## Projections, State tables, and Views
 
-`MemoryStorage.layer` alone supports the full transactional projection stack in memory—no extra Layers, SQL client, or migrations required. Its `StorageOwner` carries everything:
+`MemoryStorage.layer` supports the full transactional projection stack in memory with no extra Layers, SQL client, or migrations. Its `StorageOwner` carries everything:
 
 - Projections with `transaction: true` keep checkpoints on the `MemoryStorage` owner, in the owner's transaction.
 - `StateTable` keeps rows in the heap, committing and rolling back with the owner's transaction.
@@ -91,6 +91,6 @@ Streamsy provides three in-memory ways to run Views, none of which require a SQL
 
 ## Next steps
 
-- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects) — persistent local files, `:memory:` SQLite on Bun, and Cloudflare Durable Objects
-- [Postgres](/docs/storage/postgres) and [MySQL](/docs/storage/mysql) — shared SQL databases
-- [Write a storage adapter](/docs/storage/adapter) — implement a custom backend
+- [SQLite](/docs/storage/sqlite) and [Durable Objects](/docs/storage/durable-objects): Persistent local files, `:memory:` SQLite on Bun, and Cloudflare Durable Objects.
+- [Postgres](/docs/storage/postgres) and [MySQL](/docs/storage/mysql): Shared SQL databases.
+- [Write a storage adapter](/docs/storage/adapter): Implement a custom backend.

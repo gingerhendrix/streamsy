@@ -42,9 +42,9 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(MemoryStorage.layer(Streamsy.group(Notes)))));
 ```
 
-In `Streamsy.json<Notes>()("App/Notes", "notes", ...)`, `"App/Notes"` is the Effect Context service key and `"notes"` is the stream ID. Because `program` depends only on the `Notes` service, it stays decoupled from where data is stored.
+In `Streamsy.json<Notes>()("App/Notes", "notes", ...)`, `"App/Notes"` is the Effect Context service key and `"notes"` is the stream ID. Because `program` depends only on `Notes`, it does not depend on where data is stored.
 
-To persist streams or talk to a remote server without changing `program`, swap `MemoryStorage.layer(...)` for [`BunStorage.layer`](/docs/storage/sqlite) (Bun SQLite), [`SqlStorage.layer`](/docs/storage) (Node or Deno SQLite, [Postgres](/docs/storage/postgres), or [MySQL](/docs/storage/mysql)), [`DurableObjectStorage.layer`](/docs/storage/durable-objects) (Cloudflare Durable Objects), or [`RemoteStreams.layer`](/docs/servers/remote) (HTTP client). Read [Choose storage](/docs/storage) to pick a backend.
+To persist streams without changing `program`, swap `MemoryStorage.layer(...)` for [`BunStorage.layer`](/docs/storage/sqlite) (Bun SQLite), [`SqlStorage.layer`](/docs/storage) (Node or Deno SQLite, [Postgres](/docs/storage/postgres), or [MySQL](/docs/storage/mysql)), or [`DurableObjectStorage.layer`](/docs/storage/durable-objects) (Cloudflare Durable Objects). To connect to a remote HTTP server, swap in [`RemoteStreams.layer`](/docs/servers/remote). Read [Choose storage](/docs/storage) to pick a backend.
 
 ## How the pieces fit together
 
@@ -55,7 +55,7 @@ All nine `@streamsy/*` packages share one release version and require Effect `^4
 | Package                                                      | What it provides                                                                                              |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | [`@streamsy/core`](/docs/reference#streamsycore)             | Protocol, typed stream classes, and `MemoryStorage`                                                           |
-| [`@streamsy/http`](/docs/reference#streamsyhttp)             | `Http.routes`, `Http.mount`, `RemoteStreams`, and Bun/Node/Deno process hosts                                 |
+| [`@streamsy/http`](/docs/reference#streamsyhttp)             | `Http.routes`, `Http.mount`, `RemoteStreams`, and Bun, Node, and Deno process hosts                           |
 | [`@streamsy/storage`](/docs/reference#streamsystorage)       | `SqlStorage` (SQLite, Postgres, MySQL), `BunStorage`, `DurableObjectStorage`, and `nodeSqliteCompat` for Deno |
 | [`@streamsy/projection`](/docs/reference#streamsyprojection) | Checkpointed projections, `FoldByKey`, `StateTable`, and attached runners                                     |
 | [`@streamsy/views`](/docs/reference/views)                   | Incremental relational `View.circuit` projections, `View.live` readers, and `View.local`                      |
@@ -66,7 +66,7 @@ All nine `@streamsy/*` packages share one release version and require Effect `^4
 
 ## Explore runnable examples
 
-The fastest way to see Streamsy end to end is through the runnable applications in the repository, including two live hosted demos:
+The repository includes 13 runnable examples, with two live hosted demos:
 
 | Example                                       | What it demonstrates                                                                                                                                                                                                                                                                                        |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,9 +83,9 @@ Browse [all 13 examples](/docs/examples), including AI agents ([Fold agent](/doc
 
 To build your first persisted HTTP app, follow these three steps in order:
 
-1. **Declare and use streams:** Read [Streams](/docs/streams) to model typed JSON, byte, or Durable State streams, append items, and read them back.
-2. **Persist with SQLite:** Read [SQLite storage](/docs/storage/sqlite) to swap `MemoryStorage.layer` for `BunStorage.layer` or `SqlStorage.layer` without changing your program.
-3. **Serve over HTTP:** Read [Expose streams over HTTP](/docs/servers/http) and [Run a process server](/docs/servers/process) to mount read-only app routes and launch a Bun, Node, or Deno server.
+1. **Declare and use streams.** Read [Streams](/docs/streams) to model typed JSON, byte, or Durable State streams, append items, and read them back.
+2. **Persist with SQLite.** Read [SQLite storage](/docs/storage/sqlite) to swap `MemoryStorage.layer` for `BunStorage.layer` or `SqlStorage.layer` without changing your program.
+3. **Serve over HTTP.** Read [Expose streams over HTTP](/docs/servers/http) and [Run a process server](/docs/servers/process) to mount read-only app routes and launch a Bun, Node, or Deno server.
 
 Or jump directly to any section of the documentation:
 

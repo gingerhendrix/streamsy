@@ -88,7 +88,7 @@ await Effect.runPromise(program.pipe(Effect.provide(host)));
 
 ## One writer
 
-Every checkpoint write is a compare-and-set against the loaded token. Run only one active writer per binding key: one attached runner, one `Projection.follow` fiber, or one non-overlapping `Projection.run` at a time. Never run `Projection.run` or `Projection.follow` on a binding that is already attached.
+Every checkpoint write is a compare-and-set against the loaded token. Run only one active writer per binding key (one attached runner, one `Projection.follow` fiber, or one non-overlapping `Projection.run` at a time). Never run `Projection.run` or `Projection.follow` on a binding that is already attached.
 
 To share a `follow` stream among multiple consumers, wrap it with `Stream.share` (or drain it into a `SubscriptionRef` when it must run without subscribers).
 
@@ -108,7 +108,7 @@ After `forget`, raise `generation` to run the projection again. A new generation
 
 A projection can read inputs from any storage host, including `RemoteStreams.layer`. Output placement depends on `transaction`:
 
-- With `transaction: true`, every declared output and the frontier stream must live on the transaction's `StorageOwner`. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them, which only a local storage layer gives, so an output from `RemoteStreams.layer` or `Protocol.bind` is a compile error. Two local hosts merged into one context pass the types, so a foreign output still dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
+- With `transaction: true`, every declared output and the frontier stream must live on the transaction's `StorageOwner`. The binding requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each of them, which only a local storage Layer gives, so an output from `RemoteStreams.layer` or `Protocol.bind` is a compile error. Two local hosts merged into one context pass the types, so a foreign output still dies as a wiring defect at `Projection.attach` Layer build or on `Projection.run`.
 - Without `transaction: true`, the producer path accepts outputs on another owner as long as those streams already exist before the first append.
 
 To write to sinks with different owners or guarantees, chain separate projections through a stream.
@@ -125,7 +125,7 @@ A pass fails with either the handler's own error (unwrapped) or a `ProjectionFau
 | `TokenConflict`          | Another writer saved the checkpoint first                                                                                  | Stop the competing writer ([One writer](#one-writer))                                                                |
 | `IdentityMismatch`       | An input changed its name, stream ID, or content type                                                                      | Declare a new generation ([Generations](/docs/projections/rebuild#generations))                                      |
 | `GenerationMismatch`     | `registry.awaitOffset` named a generation other than the attached one                                                      | Wait on the attached generation                                                                                      |
-| `InputNotFound`          | An input stream does not exist: it was never created, or was removed before the first checkpoint                           | Create the input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))                            |
+| `InputNotFound`          | An input stream does not exist because it was never created, or was removed before the first checkpoint                    | Create the input ([Closed and gone inputs](/docs/projections/run#closed-and-gone-inputs))                            |
 | `HistoryUnavailable`     | An input was deleted, or a trim or compact removed history after the checkpoint offset                                     | Declare a new generation, or set `onOffsetGone` ([Inputs behind a trim](/docs/projections/run#inputs-behind-a-trim)) |
 | `RangeUnreproducible`    | A pinned input range can no longer be read                                                                                 | Call `Projection.forget` and replay in a new generation                                                              |
 | `SupersededGeneration`   | A newer generation already wrote to the output                                                                             | Stop the older runner                                                                                                |
@@ -149,7 +149,7 @@ Explicit `version` fields on declarations now throw `RangeError` at declaration 
 
 - **Former `version: 1` (or omitted `version`):** Delete the `version` property. Checkpoints, outputs, and private state continue working unchanged.
 - **Former `version` other than `1`:** Stop and drain old runners first (producer epochs do not fence across `<id>/v3` and `<id>/v1`). Raise `generation` above every generation the projection ID previously used under any version, retain full input history (and choose fresh addresses for unwrapped outputs), deploy, verify replay progress, and retire legacy bindings using a one-off 0.13.0 script calling only `Projection.retire`.
-- **Legacy inventory and custom keys:** Attach inventory and `Projection.bindings` still scan legacy slots, so a live legacy record can keep a binding visible in inventory until retired. Custom stores or handlers that referenced `key.version` or `unit.version` should substitute literal `1`.
+- **Legacy inventory and custom keys:** Attach inventory and `Projection.bindings` still scan legacy slots, so a live legacy record can keep a binding visible in inventory until retired. Custom stores or handlers that referenced `key.version` or `unit.version` must substitute literal `1`.
 
 ## Next steps
 

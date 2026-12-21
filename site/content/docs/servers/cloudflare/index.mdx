@@ -196,7 +196,7 @@ In your Worker, `Host.router({ objects, prefix: "/streams", placement })` return
 
 ## Remote clients
 
-Programs outside Cloudflare connect through [`RemoteStreams.layer`](/docs/servers/remote) using the Worker's protocol prefix as `baseUrl`. Durable Objects talking to streams on other objects should use internal [object links](/docs/servers/cloudflare/objects) instead of going over the public network.
+Programs outside Cloudflare connect through [`RemoteStreams.layer`](/docs/servers/remote) using the Worker's protocol prefix as `baseUrl`. To read or write streams on another Durable Object, use an internal [object link](/docs/servers/cloudflare/objects) instead of going over the public network.
 
 ## Next steps
 

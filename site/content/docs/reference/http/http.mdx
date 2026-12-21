@@ -18,7 +18,7 @@ import type { Streamsy } from "@streamsy/core";
 import type { StreamRoute } from "@streamsy/core/protocol";
 ```
 
-`Http.mount`, `Http.get` and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Expose streams over HTTP](/docs/servers/http) and [Clean shutdown](/docs/servers/process#clean-shutdown).
+`Http.mount`, `Http.get`, and the functions on this page build the HTTP read routes for streams and Durable State, and the responses for computed JSON values. `Http.serve` serves the routes and drains live reads when the host stops. See [Expose streams over HTTP](/docs/servers/http) and [Clean shutdown](/docs/servers/process#clean-shutdown).
 
 [`Http.InvalidParams`](#httpinvalidparams) is the one error class on `Http`. `Http.routes` is on the [Protocol routes and adapter](/docs/reference/http/protocol) page.
 
@@ -210,13 +210,13 @@ same<
 >(true);
 ```
 
-`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and binds the declaration with them to get the address: `declaration.singleton` for a singleton declaration such as a State table or view circuit without params, `declaration.at(params)` for one with params, and `declaration.address(params)` for a stream class. It serves the address with [`read`](#httpread). `mount` does not create a stream.
+`mount` adds a [`get`](#httpget) route at `path`. For each request, the route decodes the path params with `declaration.paramSchema` and binds the declaration to get the address (`declaration.singleton` for a singleton declaration such as a State table or View circuit without params, `declaration.at(params)` for one with params, and `declaration.address(params)` for a stream class). It serves the address with [`read`](#httpread). `mount` does not create a stream.
 
 When `path` is a literal, its param names must be exactly the keys of `P`. The compiler rejects a missing name, an extra name, or an optional param such as `:seat?`. It skips this check for a path typed as `` `/${string}` ``.
 
 When the params do not decode, or binding the declaration throws, the route fails with `Http.InvalidParams`. The route serves GET and HEAD, and answers any other method with 405 and `allow: GET, HEAD`.
 
-`mount` decodes percent-encoded params, but the protocol routes use the raw encoded id. Use URL-safe stream segments. When two routes have the same path shape, the Layer build fails.
+`mount` decodes percent-encoded params, but the protocol routes use the raw encoded ID. Use URL-safe stream segments. When two routes have the same path shape, the Layer build fails.
 
 ## `Http.get`
 
@@ -286,7 +286,7 @@ declare const read: <A, K, RD, RE>(
 same<typeof read, typeof Http.read>(true);
 ```
 
-`read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/http/protocol#httproutes) answers a read of its id. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
+`read` answers the request with the stream at `address`, as [`Http.routes`](/docs/reference/http/protocol#httproutes) answers a read of its ID. It serves catch-up reads, long polls, SSE, and HEAD requests, for any stream and for the change feed of a Durable State stream.
 
 `read` answers every failure itself, so its error type is `never`. An absent stream answers 404, a removed stream 410, an offset whose messages are gone 410 with `stream-earliest-offset`, an invalid offset or read request 400, and a `StorageFault` or `TransportFault` 500. Every response carries [`Http.securityHeaders`](/docs/reference/http/protocol#httpsecurityheaders).
 
@@ -491,7 +491,7 @@ interface InvalidParams {
 same<InvalidParams, Fields<Http.InvalidParams>>(true);
 ```
 
-A `mount` route or `params` fails with `Http.InvalidParams` when the path params do not decode or cannot form a canonical stream id. Its response status is 400.
+A `mount` route or `params` fails with `Http.InvalidParams` when the path params do not decode or cannot form a canonical stream ID. Its response status is 400.
 
 The class is a `Schema.TaggedError`, so it is an `Error` with a `_tag` that you can `yield*`. Its `HttpServerRespondable.symbol` method renders the error as a JSON response with `Http.securityHeaders` and `cache-control: no-store`. [`Http.read`](#httpread) answers every read failure itself, as the protocol routes do, and [`Http.value`](#httpvalue) answers an encode failure with 500.
 

@@ -31,7 +31,7 @@ import type { Effect, Layer, Option, Schedule, Scope, Stream } from "effect";
 
 A runner takes the bound projection that [`declaration.at(params)`](/docs/reference/projection/declarations#declaration) or `declaration.singleton` returns. It reads each input after its checkpoint offset, runs the handler over the unit, and writes the checkpoint through the binding's write path. See [Run a projection](/docs/projections/run) and [Read, decide, append](/docs/projections/state#read-decide-append).
 
-The signatures use the constraint `Projection.Runnable` and internal extraction types such as `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. A compiler error that names `Runnable` usually means a declaration was passed to a runner: pass `declaration.singleton` or `declaration.at(params)`. Use one writer for each projection key: one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
+The signatures use the constraint `Projection.Runnable` and internal extraction types such as `BoundServices`. [Types with no exported name](#types-with-no-exported-name) shows each one, along with the exported `Projection.Bound` type for user helpers. A compiler error that names `Runnable` usually means you passed a declaration to a runner. Pass `declaration.singleton` or `declaration.at(params)` instead. Use one writer for each projection key, meaning one `follow` stream, one attached runner, or one `run` at a time. A second writer fails with a `ProjectionFault` with reason `TokenConflict`.
 
 ## Runners
 
@@ -260,7 +260,7 @@ same<typeof run<FoldBound>, typeof Projection.run<FoldBound>>(true);
 same<typeof run<StatelessBound>, typeof Projection.run<StatelessBound>>(true);
 ```
 
-`run` repeats [`pass`](#projectionpass) until a pass commits nothing, or until it has committed `options.limit` units. It returns a [`Progress`](/docs/reference/projection/units#progress) with the state and offsets that the last pass left, and decodes the state once. It handles recorded wakes when due but does not wait for a future deadline. A cycle commits at most one due unit without input; return a time after `unit.due` for the next wake.
+`run` repeats [`pass`](#projectionpass) until a pass commits nothing, or until it has committed `options.limit` units. It returns a [`Progress`](/docs/reference/projection/units#progress) with the state and offsets that the last pass left, and decodes the state once. It handles recorded wakes when due, but does not wait for a future deadline. A cycle commits at most one due unit without input. Return a time after `unit.due` for the next wake.
 
 - With no `limit`, `run` continues until the inputs are caught up or closed.
 - When `limit` is not a positive safe integer, `run` dies with a `RangeError`.
@@ -388,7 +388,7 @@ same<typeof follow<StatelessBound>, typeof Projection.follow<StatelessBound>>(tr
 - After a caught-up cycle, `follow` waits for a change on any input, for at most `repairIntervalMs`. A wait that ends with no change emits nothing.
 - The next cycle runs only when the consumer pulls. A slow consumer gets one element for all the input that arrived while it worked.
 - `follow` retries a `ProjectionFault` whose `isRetryable` is `true`, and logs a warning for each retry. It uses `options.retry`, then [`ProjectionRetry`](/docs/reference/projection/faults#projectionretry). Other failures fail the stream.
-- `follow` checks `limit` and `repairIntervalMs` at the first pull. A bad value is a defect: the stream dies with a `RangeError`.
+- `follow` checks `limit` and `repairIntervalMs` at the first pull. A bad value is a defect, and the stream dies with a `RangeError`.
 
 ### `Projection.attach`
 
@@ -512,19 +512,19 @@ same<typeof attach<FoldDecl, Oops, Notes>, typeof Projection.attach<FoldDecl, Oo
 - The Layer subscribes to `StorageOwner.committed` when it builds. Build it over the storage Layer and before the first write, because commits made before the subscription exists never wake the runner. See [Build order](/docs/projections/attach#build-order).
 - The Layer always registers its runner in the [registry](#projectionregistry) of its storage owner.
 - The runner can also queue startup replays from checkpoint inventory or an explicit `bindings` Effect. See [Rebuild a projection](/docs/projections/rebuild).
-- For each stream id that a commit writes, the `parse` method of the declaration returns the params, and the runner runs `Projection.run(projection.at(params), { limit })`.
+- For each stream ID that a commit writes, the `parse` method of the declaration returns the params, and the runner runs `Projection.run(projection.at(params), { limit })`.
 - Each input must give every projection param. When one does not, `attach` throws a `RangeError`. A fixed address triggers only a projection with no params.
-- `attach` throws a `RangeError` when `limit`, `batch` or `concurrency` is not a positive safe integer.
+- `attach` throws a `RangeError` when `limit`, `batch`, or `concurrency` is not a positive safe integer.
 - A retryable failed pass in marks, cursor, or trigger operations logs an error and runs again under `passRetry`. A binding with a retryable failure uses its declaration's `bindingRetry` policy, defaulting to 1 s doubling to 1 hour in either mode. A binding that reaches `limit` runs again next.
 - By default, the set lives in memory. After a crash between a commit and its run, the binding stays behind until its source gets its next write.
 - With `durable: true`, a pending mark in storage covers that gap, and the Layer runs the bindings with due marks when it starts. A failed binding backs off or stops its own mark and does not fail the pass. Non-retryable projection faults, storage faults, and handler errors carrying the `NonRetryable` marker or a boolean `isRetryable: false` stop only their binding. Other handler errors and defects retry. A start makes stopped marks due once. See [`AttachOptions`](/docs/reference/projection/units#attachoptions).
-- On MySQL, a durable attach with a projection id over 255 Unicode code points dies at Layer acquisition with a non-retryable `StorageFault`. The same limit applies to `ProjectionWakeup.attach` when it uses MySQL storage and durability is enabled.
+- On MySQL, a durable attach with a projection ID over 255 Unicode code points dies at Layer acquisition with a non-retryable `StorageFault`. The same limit applies to `ProjectionWakeup.attach` when it uses MySQL storage and durability is enabled.
 - Inputs on another owner need a [trigger stream](/docs/projections/attach#trigger-streams) to request binding runs.
 - Each class in `triggers` is in the Layer's required services, so a missing trigger service is a compile error.
-- Every declared output and frontier stream of a `transaction: true` projection must be on the Layer's storage owner. The Layer requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each, so an output from a remote layer is a compile error. When the types pass but one is on another owner, the Layer dies at build with a defect that names the projection, the output, and both owner ids.
+- Every declared output and frontier stream of a `transaction: true` projection must be on the Layer's storage owner. The Layer requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each, so an output from a remote Layer is a compile error. When the types pass but one is on another owner, the Layer dies at build with a defect that names the projection, the output, and both owner IDs.
 - A binding whose source was removed before its first run is dropped, with a warning.
 
-When the Layer is built, a trigger is local when `service.owner === owner.id` for the `StorageOwner` of the Layer; otherwise it is remote. Provide a remote class with a layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the layer scope. `ProjectionWakeup.attach` accepts only triggers on its own storage owner. It requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each trigger class, so a remote trigger is a compile error, and one that reaches it anyway is rejected at acquisition with a `RangeError` naming its stream.
+When the Layer is built, a trigger is local when `service.owner === owner.id` for the `StorageOwner` of the Layer. Otherwise it is remote. Provide a remote class with a Layer such as `Protocol.bind(RemoteStreams.layerProtocol(...), Streamsy.group(Wake))` or another owner's protocol Layer. `Projection.attach` follows each remote trigger with a scoped live-read fiber, which signals new data and ends with the Layer scope. `ProjectionWakeup.attach` accepts only triggers on its own storage owner. It requires [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) for each trigger class, so a remote trigger is a compile error, and one that reaches it anyway is rejected at acquisition with a `RangeError` naming its stream.
 
 A pass reads local triggers, drains local bindings, then reads one page per remote trigger outside the local transaction. It commits the page's `nextOffset` with its durable marks in one local transaction and does not derive per-message offsets. `StreamNotFound` and `StreamGone` leave the cursor unchanged without a fault. `InvalidReadRequest` stops only that trigger as `InvalidSource`, and invalid wake data or an invalid page cursor stops it as `DecodeFault`. `OffsetGone` saves the cursor `"-1"`, logs a warning, and reads once more from the start. Remote `TransportFault` and `StorageFault` failures are retryable pass failures, and all remote triggers are attempted before the first failure is returned. Local commits during pass backoff wait until it ends (default cap 30 s). The follower retries with its own `passRetry` schedule steps and never signals a read failure. See [Trigger streams](/docs/projections/attach#trigger-streams) for cursor recovery and rescan.
 
@@ -532,10 +532,10 @@ A pass reads local triggers, drains local bindings, then reads one page per remo
 wait re-reads the wall clock at least every 30 seconds while a deadline exists,
 so after host suspend a passed wake is discovered within 30 seconds of resume.
 `ProjectionWakeup.attach` exposes that deadline to the Durable Object alarm host,
-which arms its alarm for the wake time. Wakes can be late; handlers use `unit.due`
+which arms its alarm for the wake time. Wakes can be late, so handlers use `unit.due`
 to apply their late policy. A wake during backoff waits for backoff to end. A
 stopped binding keeps its checkpoint timer and fires late after retry or restart.
-With `durable: false`, pending work and timers live in private memory: restart or
+With `durable: false`, pending work and timers live in private memory, so restart or
 eviction loses a timer's wake until the binding's next input. Use durable marks
 on persistent storage for restart recovery.
 
@@ -573,7 +573,7 @@ const bindingRetry = {
   With `3`, the third failed run stops. The default is unlimited. New input during
   backoff preserves the attempt count and deadline. Success clears the count.
 - `onExhausted(unit, failure)` runs before the exhausted binding stops. The unit has
-  the declaration's decoded params. The hook runs at least once: dedupe with `unit.idempotencyKey`.
+  the declaration's decoded params. The hook runs at least once, so deduplicate with `unit.idempotencyKey`.
   If the exhausting failure occurs before any unit forms, the hook is skipped and the
   runner logs why. A hook failure is logged and the binding stops anyway. The hook
   does not run for a non-retryable fault or a handler error stopped by `NonRetryable`
@@ -582,37 +582,37 @@ const bindingRetry = {
 
 Exhaustion keeps the failed unit and stops its mark with `dueAt: None`.
 `registry.failed` lists it with `exhausted: true` when stopped and either the attempt
-budget or schedule has ended. No exhaustion flag is stored: changing a declaration's
+budget or schedule has ended. No exhaustion flag is stored, so changing a declaration's
 policy changes this derived view. A non-retryable fault after earlier retryable failures
-can also meet this definition. `registry.retry` permits one more run; another failure
+can also meet this definition. `registry.retry` permits one more run. Another failure
 stops it again if the budget is still exhausted. A runner start also makes stopped marks
 due once. Durable backoff retains its stored deadline across restarts without stepping
 the schedule again.
 
-The attach option `passRetry` separately paces failed drain passes in marks, cursors
+The attach option `passRetry` separately paces failed drain passes in marks, cursors,
 or triggers. Both hosts reject the removed attach option `retry` with a `RangeError`
 naming `passRetry`. The returned wakeup's `retry` field and `Wakeup.bind` keep their names.
 
 ### Binding concurrency
 
 Both attach forms accept `concurrency` (default `1`), the most bindings run at once.
-It must be a positive safe integer. Each binding still runs in at most one fiber;
+It must be a positive safe integer. Each binding still runs in at most one fiber, and
 units within that binding run in order.
 
-| Host                        | `transaction: true`                                                                      | Without `transaction`                |
-| --------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
-| SQLite (Bun, Node and Deno) | Transaction bodies serialize; reads and `prepare` can overlap another unit's transaction | Handler bodies run in parallel       |
-| Durable Objects             | As SQLite                                                                                | Handler bodies overlap across awaits |
-| Postgres and MySQL          | Handler bodies run in parallel up to the pool size, subject to shared output row locks   | Handler bodies run in parallel       |
+| Host                         | `transaction: true`                                                                      | Without `transaction`                |
+| ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
+| SQLite (Bun, Node, and Deno) | Transaction bodies serialize. Reads and `prepare` can overlap another unit's transaction | Handler bodies run in parallel       |
+| Durable Objects              | As SQLite                                                                                | Handler bodies overlap across awaits |
+| Postgres and MySQL           | Handler bodies run in parallel up to the pool size, subject to shared output row locks   | Handler bodies run in parallel       |
 
-Keep `concurrency` below the pool size: each `transaction: true` unit holds one
-pooled connection for its whole handler. Both server drivers default to 10 connections;
-leave a connection for reads, appends and runner storage operations. Inside the handler, run all SQL on the storage
-owner’s `SqlClient` in the handler's fiber. `sql.reserve` or a fiber without the
+Keep `concurrency` below the pool size because each `transaction: true` unit holds one
+pooled connection for its whole handler. Both server drivers default to 10 connections, so
+leave a connection for reads, appends, and runner storage operations. Inside the handler, run all SQL on the storage
+owner's `SqlClient` in the handler's fiber. `sql.reserve` or a fiber without the
 handler's transaction context waits forever on SQLite, and on a pool once every
 connection holds a transaction. Appending to a shared output last keeps its row
-lock short: units serialize from that append until commit. Units that lock streams
-in opposite orders across separate appends can deadlock on Postgres or MySQL; the
+lock short, because units serialize from that append until commit. Units that lock streams
+in opposite orders across separate appends can deadlock on Postgres or MySQL. When that happens, the
 database aborts one transaction and its binding backs off before retrying.
 
 Do not also run an attached binding under `follow`.
@@ -771,27 +771,27 @@ same<
 >(true);
 ```
 
-`ProjectionWakeup.attach` returns the wakeup of a projection for the `wakeups` of a Cloudflare object. It uses the same runner as [`attach`](#projectionattach), and the same rules apply, except that `durable` defaults to `true`. After an eviction or a deploy, the acquisition of the object reads the marks and arms the alarm. A cold start makes stopped durable bindings due once. Stopped marks alone arm no alarm. Acquire it in the scope of the object Layer, before any request writes. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections) on Cloudflare.
+`ProjectionWakeup.attach` returns the wakeup of a projection for the `wakeups` of a Cloudflare object. It uses the same runner as [`attach`](#projectionattach), and the same rules apply, except that `durable` defaults to `true`. After an eviction or a deploy, the acquisition of the object reads the marks and arms the alarm. A cold start makes stopped durable bindings due once. Stopped marks alone arm no alarm. Acquire it in the scope of the object Layer, before any request writes. See [Projections on Cloudflare](/docs/servers/cloudflare/alarms#projections).
 
 | Field       | Meaning                                                                                                                                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`      | `streamsy/projection/` followed by the URI-encoded projection id                                                                                                                            |
+| `name`      | `streamsy/projection/` followed by the URI-encoded projection ID                                                                                                                            |
 | `next`      | The current time while a binding has work in memory or a trigger has unread rows. Otherwise, the earliest due time of the marks, including sleeping timers. `None` when no binding has work |
 | `run`       | The Effect that runs each binding with work. Its `more` is `true` when a binding still has due work after the run                                                                           |
 | `retry`     | `options.passRetry`, or the `ProjectionRetry` schedule                                                                                                                                      |
-| `retryable` | Classifies pass failures: known non-retryable projection or storage faults stop automatic retries                                                                                           |
-| `deferred`  | The sum of retry-due, backing-off and stopped marks after a binding failure. It counts private memory marks when `durable` is `false`                                                       |
+| `retryable` | Classifies pass failures. Known non-retryable projection or storage faults stop automatic retries                                                                                           |
+| `deferred`  | The sum of retry-due, backing-off, and stopped marks after a binding failure. It counts private memory marks when `durable` is `false`                                                      |
 
 `next` and `run` require `AttachServices<D, BR>`, the same services that the [`attach`](#projectionattach) Layer of the declaration requires. A generic function that takes a declaration can provide the services of one runner to the other with no type assertion. The `ProjectionWakeup.attach` Effect also requires each trigger class and its [`Streamsy.Owned`](/docs/reference/core/streamsy#streamsyowned) marker. The `attach` Layer does not provide those markers.
 
 ### Span attributes
 
-Each pass runs in a span named `Projection.pass`. The pass span and the stream protocol spans carry `streamsy.*` attributes, so a trace can be joined to the projections and streams of an app. The attributes hold ids and route params only, never items, state or message data.
+Each pass runs in a span named `Projection.pass`. The pass span and the stream protocol spans carry `streamsy.*` attributes, so a trace can be joined to the projections and streams of an app. The attributes hold IDs and route params only, never items, state, or message data.
 
 | Span                                                                                                                   | Attribute                        | Meaning                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
-| `Projection.pass`                                                                                                      | `streamsy.projection.id`         | The projection id                                                                          |
-| `Projection.pass`                                                                                                      | `streamsy.projection.inputs`     | The ids of all bound input streams, whether or not this pass reads them, as a string array |
+| `Projection.pass`                                                                                                      | `streamsy.projection.id`         | The projection ID                                                                          |
+| `Projection.pass`                                                                                                      | `streamsy.projection.inputs`     | The IDs of all bound input streams, whether or not this pass reads them, as a string array |
 | `Projection.pass`                                                                                                      | `streamsy.projection.generation` | The projection generation                                                                  |
 | `Projection.pass`                                                                                                      | `streamsy.projection.params`     | The canonical JSON of the binding's encoded params. Only for a binding with params         |
 | Every span inside a pass                                                                                               | `streamsy.projection.id`         | The projection of the enclosing pass. Covers handler spans and `ViewsSql.process`          |
@@ -868,7 +868,7 @@ same<typeof saved<FoldBound>, typeof Projection.saved<FoldBound>>(true);
 same<typeof saved<StatelessBound>, typeof Projection.saved<StatelessBound>>(true);
 ```
 
-`saved` returns the last saved checkpoint: the state and the offsets from one checkpoint record, so the state always matches the offsets. It loads the record through the binding's write path and reads no input.
+`saved` returns the last saved checkpoint, pairing the state and the offsets from one checkpoint record so the state always matches the offsets. It loads the record through the binding's write path and reads no input.
 
 - Before the first run, the state is the declared initial value, and each offset is `"-1"`, the start of its input. The result does not move until a runner commits a unit. To fold the inputs' tail now, use [`Projection.current`](#projectioncurrent).
 - For a projection with no `state:`, the state is `undefined`.
@@ -977,11 +977,11 @@ same<typeof current<FoldBound>, typeof Projection.current<FoldBound>>(true);
 
 - A store without [`list`](/docs/reference/projection/checkpoint-store#checkpointstoreapi) fails with phase `load` and reason `UnsupportedComposition`. So does a MySQL listing range that holds a legacy hashed key without its full key.
 - Stored params that do not round-trip through the declaration's param codecs fail with [`InvalidBinding`](/docs/reference/projection/faults#registry-errors).
-- Pass the effect as the `bindings` option of `Projection.attach` to replay the bindings of an older declaration under a new id. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
+- Pass the Effect as the `bindings` option of `Projection.attach` to replay the bindings of an older declaration under a new ID. See [Choose the binding inventory](/docs/projections/rebuild#choose-the-binding-inventory).
 
 ### `Projection.tails`
 
-`tails(bound)` reads the head of each input stream once and returns a `Projection.Tails` vector: for each input name, the stream id, its tail `offset`, and whether it is `closed`. The vector is plain data that the `Projection.Tails` schema encodes, so it can be stored or sent to another process. Producers can keep appending after the call, and the vector does not move.
+`tails(bound)` reads the head of each input stream once and returns a `Projection.Tails` vector containing, for each input name, the stream ID, its tail `offset`, and whether it is `closed`. The vector is plain data that the `Projection.Tails` schema encodes, so it can be stored or sent to another process. Producers can keep appending after the call, and the vector does not move.
 
 A missing input fails with reason `InputNotFound`, a deleted input with `HistoryUnavailable`, and an invalid head offset with `InvalidSource`. A storage or transport failure is the reason itself.
 
@@ -1012,7 +1012,7 @@ same<Lag, Projection.Lag>(true);
 `lag(bound, targets?)` compares one committed checkpoint with a tails vector and returns a `Projection.Lag`. Without `targets`, it calls `tails` first. It loads the checkpoint through the binding's write path and runs no unit.
 
 - `committed` is the input's checkpoint offset, `"-1"` until a pass has read the input. `target` is the tail offset from the vector.
-- `behind` is `true` while the input has not reached `target`, the target is closed and the checkpoint has not processed the close, or a pinned unit still holds a range of the input. For an input that the binding has not read, `lag` reads it once from the start: an input with no messages up to the target is not behind. A read over `RemoteStreams` carries no message offsets, so there any message counts, and an input that gained messages after the target stays behind until the binding reads it.
+- `behind` is `true` while the input has not reached `target`, the target is closed and the checkpoint has not processed the close, or a pinned unit still holds a range of the input. For an input that the binding has not read, `lag` reads it once from the start. An input with no messages up to the target is not behind. A read over `RemoteStreams` carries no message offsets, so there any message counts, and an input that gained messages after the target stays behind until the binding reads it.
 - `caughtUp` is `true` when no input is behind and the checkpoint has no pinned unit.
 - With `targets`, `lag` checks that the vector names the declaration's input streams. A vector that does not decode fails with phase `load` and reason `DecodeFault`. A vector with another stream or other input names fails with reason `IdentityMismatch`. `lag` with `targets` also reads each input's head again, and a head behind its target, or no longer closed at a closed target, fails with `HistoryUnavailable`.
 - A binding that ended after an input was lost fails with `HistoryUnavailable`.
@@ -1021,7 +1021,7 @@ same<Lag, Projection.Lag>(true);
 
 ### `Projection.caughtUp`
 
-`caughtUp(bound, targets?)` waits until [`lag`](#projectionlag) reports `caughtUp` for one fixed tails vector. Without `targets`, it captures the vector with `tails` when it starts. It polls the checkpoint every 250 ms and has no timeout: add `Effect.timeout`. It fails with the same faults as `lag`, so a source that loses the target history ends the wait. See [Check replay progress](/docs/projections/rebuild#check-replay-progress).
+`caughtUp(bound, targets?)` waits until [`lag`](#projectionlag) reports `caughtUp` for one fixed tails vector. Without `targets`, it captures the vector with `tails` when it starts. It polls the checkpoint every 250 ms and has no timeout, so add `Effect.timeout`. It fails with the same faults as `lag`, so a source that loses the target history ends the wait. See [Check replay progress](/docs/projections/rebuild#check-replay-progress).
 
 ### `Projection.decide`
 
@@ -1112,11 +1112,11 @@ same<typeof forget, typeof Projection.forget>(true);
 
 ### `Projection.retire`
 
-`retire(declaration, params, { generation, streams })` takes a declaration and its decoded binding params. A declaration without params takes no params argument: `retire(declaration, { generation, streams })`. `generation` is required. `streams` defaults to `"remove"` and also accepts `"close"`. `Projection.RetireOptions` is the type of the options, and `Projection.RetireArgs<C>` is the type of the arguments after the declaration. The effect uses the write path's services and the output stream services.
+`retire(declaration, params, { generation, streams })` takes a declaration and its decoded binding params. A declaration without params takes no params argument, called as `retire(declaration, { generation, streams })`. `generation` is required. `streams` defaults to `"remove"` and also accepts `"close"`. `Projection.RetireOptions` is the type of the options, and `Projection.RetireArgs<C>` is the type of the arguments after the declaration. The Effect uses the write path's services and the output stream services.
 
 `Projection.Retired` contains `record` and `streams`. `record` is `"retired"` or `"already-retired"`. The built-in store can write a tombstone over an undecodable checkpoint, including a live checkpoint written by a newer release.
 
-Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped frontier stream. Entries sort by output name and then stream id in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
+Each `Projection.RetiredStream` in `streams` has `output`, `id`, and `result`. The array includes fixed, routed, and shared wrapped outputs, with `"@streamsy/accepted"` as the name of a wrapped frontier stream. Entries sort by output name and then stream ID in code-unit order. `result` is `"removed"`, `"closed"`, `"absent"`, or `"shared"`.
 
 A declaration or checkpoint store without retirement support fails with phase `checkpoint` and reason `UnsupportedComposition`. See [Retire a generation](/docs/projections/rebuild#retire-a-generation).
 
@@ -1137,7 +1137,7 @@ declare function inventory(projection: {
 same<typeof inventory, typeof Projection.inventory>(true);
 ```
 
-`inventory` lists every binding of a projection id that the checkpoint store holds records for, in every generation. It takes a declaration or `{ id }`, so it also finds a projection that has left the code. Each `Projection.InventoryBinding` has `generation`, the encoded `params`, `record`, and `streams`, the number of streams that its route records name. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only stream records remain, as after `forget`. Entries sort by generation and then params.
+`inventory` lists every binding of a projection ID that the checkpoint store holds records for, in every generation. It takes a declaration or `{ id }`, so it also finds a projection that has left the code. Each `Projection.InventoryBinding` has `generation`, the encoded `params`, `record`, and `streams`, the number of streams that its route records name. `record` is `"live"` for a checkpoint, `"retired"` for a tombstone, and `"absent"` when only stream records remain, as after `forget`. Entries sort by generation and then params.
 
 A binding that never committed a unit owns nothing and is not listed. A store without [`inventory`](/docs/reference/projection/checkpoint-store#checkpointstoreapi) fails with phase `load` and reason `UnsupportedComposition`.
 
@@ -1162,12 +1162,12 @@ declare function drop(
 same<typeof drop, typeof Projection.drop>(true);
 ```
 
-`drop` retires every binding that `inventory` lists, from the records alone, for a projection that has left the code. Each binding gets a tombstone in its own owner transaction, and each stream that its route records name is removed, or closed with `streams: "close"`. Removal clears the route records. Then `drop` deletes the id's pending marks and trigger cursors on the storage owner. Each `Projection.Dropped` is a [`Projection.Retired`](#projectionretire) with the binding's `generation` and encoded `params`.
+`drop` retires every binding that `inventory` lists, from the records alone, for a projection that has left the code. Each binding gets a tombstone in its own owner transaction, and each stream that its route records name is removed, or closed with `streams: "close"`. Removal clears the route records. Then `drop` deletes the projection ID's pending marks and trigger cursors on the storage owner. Each `Projection.Dropped` is a [`Projection.Retired`](#projectionretire) with the binding's `generation` and encoded `params`.
 
-- Stop every runner of the id first.
+- Stop every runner of that projection ID first.
 - `drop` runs no `cleanup` callback, so private state such as state table rows stays.
 - A stream that a binding created before its owned outputs were recorded is not found. Retire that binding with its declaration first.
-- A stream id is unique across all storage owners of a deployment. `drop` removes or closes the recorded streams on the `StorageOwner` it runs with, so an exclusive output on another owner stays. Remove that stream on its own owner.
+- A stream ID is unique across all storage owners of a deployment. `drop` removes or closes the recorded streams on the `StorageOwner` it runs with, so an exclusive output on another owner stays. Remove that stream on its own owner.
 
 ## Helpers
 
@@ -1185,7 +1185,7 @@ declare function items<Inputs extends InputMap>(
 same<typeof items, typeof Projection.items>(true);
 ```
 
-`items` flattens a batch into [`Entry`](/docs/reference/projection/units#entry) values: the items of each input in declaration order, then in stream order. `index` counts from `0` across the whole batch. The entry handlers of `fold`, `emit`, and `mapAccum` see the entries in this order.
+`items` flattens a batch into [`Entry`](/docs/reference/projection/units#entry) values, taking the items of each input in declaration order, then in stream order. `index` counts from `0` across the whole batch. The entry handlers of `fold`, `emit`, and `mapAccum` see the entries in this order.
 
 ### `Projection.each`
 
@@ -1222,7 +1222,7 @@ declare function key(projection: Identity): ProjectionKey;
 same<typeof key, typeof Projection.key>(true);
 ```
 
-`key` returns the [`ProjectionKey`](/docs/reference/projection/checkpoint-store#projectionkey) of a bound projection: its `id`, `generation`, and encoded `params`. It drops `inputs`.
+`key` returns the [`ProjectionKey`](/docs/reference/projection/checkpoint-store#projectionkey) of a bound projection, holding its `id`, `generation`, and encoded `params`. It drops `inputs`.
 
 ### `Projection.createOutputs`
 
@@ -1230,7 +1230,7 @@ same<typeof key, typeof Projection.key>(true);
 
 ### `Projection.isPerGeneration`
 
-`isPerGeneration(output)` is `true` when an output of a declaration is a `Projection.perGeneration` wrapper, and narrows it to `Projection.PerGeneration`. `generationBinding(wrapper)` returns the wrapper's fields: the stream declaration `route`, the generation `param`, the `shared` flag, and `routeBy` for a routed output. They are for tools that inspect a declaration's outputs. See [`Projection.perGeneration`](/docs/reference/projection/constructors#projectionpergeneration).
+`isPerGeneration(output)` is `true` when an output of a declaration is a `Projection.perGeneration` wrapper, and narrows it to `Projection.PerGeneration`. `generationBinding(wrapper)` returns the wrapper's fields, including the stream declaration `route`, the generation `param`, the `shared` flag, and `routeBy` for a routed output. They are for tools that inspect a declaration's outputs. See [`Projection.perGeneration`](/docs/reference/projection/constructors#projectionpergeneration).
 
 ## Types with no exported name
 
@@ -1427,11 +1427,11 @@ Because the runner computes its result from `B`, the helper keeps the binding's 
 
 ## `Projection.Registry`
 
-`RunnerStatus` reports the pass `failure`, stopped binding count and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt` and the mark summary in both modes. `RunnerFailure` holds `at`, `isRetryable`, an optional `reason` and a message capped at 1,000 characters. `reason` is the `_tag` of the projection fault's reason, such as `TokenConflict`. See [Reasons](/docs/reference/projection/faults#reasons). A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
+`RunnerStatus` reports the pass `failure`, stopped binding count, and each trigger stream's optional failure, alongside `state`, `failures`, `retryAt`, `active`, `queued`, `lastPassAt`, and the mark summary in both modes. `RunnerFailure` holds `at`, `isRetryable`, an optional `reason`, and a message capped at 1,000 characters. `reason` is the `_tag` of the projection fault's reason, such as `TokenConflict`. See [Reasons](/docs/reference/projection/faults#reasons). A good drain clears the pass failure. Its five disjoint `marks` counts include `sleeping`, which has a recorded wake and no failure and is excluded from deferred work.
 
-`registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection ids, declarations, or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted`, and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error stopped the binding with the `NonRetryable` marker or a boolean `isRetryable: false`. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000. An invalid limit dies with `RangeError`. Durable failures survive eviction.
+`registry.failed(target, { limit })` lists failed bindings, stopped first and then by deadline. Targets are projection IDs, declarations, or bindings. Each result has encoded `params`, `attempts`, optional `dueAt`, `stopped`, `exhausted`, and the stored failure (`at`, optional `reason`, `message`). The stored `reason` is a reason tag, or `NonRetryableHandler` when a handler error stopped the binding with the `NonRetryable` marker or a boolean `isRetryable: false`. A reason that an older release stored, such as `token-conflict`, reads as `None`. The limit defaults to 100 and must be an integer from 1 to 1,000. An invalid limit dies with `RangeError`. Durable failures survive eviction.
 
-`Projection.Registry` is a `Context.Service` with the key `"@streamsy/projection/Registry"`, and its service is `RegistryApi`. `Projection.Registry.layer` requires `StorageOwner` and reads the runners attached to that owner. Put it anywhere in the layer graph, for example in the same `Layer.mergeAll` as the attach layers. Building it twice gives two views of the same runners. A registry covers one owner, so a process with two owners has two registries. Its `status` effect reads the attached runners and `changes` streams full snapshots, starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
+`Projection.Registry` is a `Context.Service` with the key `"@streamsy/projection/Registry"`, and its service is `RegistryApi`. `Projection.Registry.layer` requires `StorageOwner` and reads the runners attached to that owner. Put it anywhere in the Layer graph, for example in the same `Layer.mergeAll` as the attach Layers. Building it twice gives two views of the same runners. A registry covers one owner, so a process with two owners has two registries. Its `status` Effect reads the attached runners, and `changes` streams full snapshots starting with the current snapshot. A slow consumer retains at most one pending notification and reads the latest snapshot when it resumes. Runners unregister when their attach scope closes.
 
 ### `registry.schedule`
 
@@ -1450,7 +1450,9 @@ declare function schedule(
 same<typeof schedule, RegistryApi["schedule"]>(true);
 ```
 
-The registry keys runners by projection id. Attaching an id already registered on the same storage owner dies at layer build with an error naming the id. The check runs on every host. `registry.schedule(binding)` or `registry.schedule(bindings)` resolves by projection id and decodes every binding's encoded params with the attached declaration before writing any marks. Arrays must name one projection; mixed ids die with `RangeError` before writing. Empty arrays do nothing and duplicates coalesce. Marks are written in chunks of 100, followed by one runner wake. A later storage fault may leave earlier chunks marked; repeating the request is safe. The call returns before processing finishes. `registry.retry(target)` takes an id string, declaration, or binding; a binding selects only its params. An unregistered id fails with `NotAttached`. `schedule` fails with the exported `InvalidBinding { projection, params }` tagged error when encoded params do not round-trip through the attached declaration, including missing or extra keys. `retry` with those params returns zero. Schedule and retry use the attached generation. Schedule, retry and rescan end the current wait and start one pass. A projection-level retry also resumes stopped trigger streams. The return count includes only changed binding marks. Requests retain the pass schedule; after exhaustion another failed requested pass returns to `failed` with no automatic delay. See [requests and retry counts](/docs/projections/registry#observe-attached-runners).
+The registry keys runners by projection ID. Attaching an ID already registered on the same storage owner dies at Layer build with an error naming the ID. The check runs on every host. `registry.schedule(binding)` or `registry.schedule(bindings)` resolves by projection ID and decodes every binding's encoded params with the attached declaration before writing any marks. Arrays must name one projection. Mixed IDs die with `RangeError` before writing. Empty arrays do nothing and duplicates coalesce. Marks are written in chunks of 100, followed by one runner wake. A later storage fault may leave earlier chunks marked, and repeating the request is safe. The call returns before processing finishes.
+
+`registry.retry(target)` takes an ID string, declaration, or binding. A binding selects only its params. An unregistered ID fails with `NotAttached`. `schedule` fails with the exported `InvalidBinding { projection, params }` tagged error when encoded params do not round-trip through the attached declaration, including missing or extra keys. `retry` with those params returns zero. Schedule and retry use the attached generation. Schedule, retry, and rescan end the current wait and start one pass. A projection-level retry also resumes stopped trigger streams. The return count includes only changed binding marks. Requests retain the pass schedule. After exhaustion, another failed requested pass returns to `failed` with no automatic delay. See [requests and retry counts](/docs/projections/registry#observe-attached-runners).
 
 For an attached family, schedule several members in one call:
 
@@ -1503,9 +1505,9 @@ declare function rescan(
 same<typeof rescan, RegistryApi["rescan"]>(true);
 ```
 
-`registry.rescan(target, trigger)` takes a projection id or declaration and a frontier stream class from its `triggers` option or the stream id shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `"-1"` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`. A trigger not attached to that projection dies with `RangeError` naming both ids. A concurrent trigger read finishes before the reset, so the next pass rereads from the start. The cursor lives in storage and the reset survives restart in both durability modes, while ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/attach#trigger-streams).
+`registry.rescan(target, trigger)` takes a projection ID or declaration and a frontier stream class from its `triggers` option or the stream ID shown in `RunnerStatus.triggers`. It resets that stream's owner-record cursor to `"-1"` in a transaction, clears only that stream's stop, and wakes the runner. An unattached projection fails with `NotAttached`. A trigger not attached to that projection dies with `RangeError` naming both IDs. A concurrent trigger read finishes before the reset, so the next pass rereads from the start. The cursor lives in storage and the reset survives restart in both durability modes, while ingested binding marks survive restart only with `durable: true`. Use rescan after a fold fix with a fresh generation. Rescan leaves binding checkpoints, backoff, and stops in place. A first attach with no saved cursor already reads from the start, so a new family needs no rescan. A still-invalid trigger row stops the stream again. See [Trigger streams](/docs/projections/attach#trigger-streams).
 
-For example, reset a trigger by the stream id reported in `RunnerStatus.triggers`:
+For example, reset a trigger by the stream ID reported in `RunnerStatus.triggers`:
 
 ```ts
 import { Effect } from "effect";
@@ -1517,6 +1519,6 @@ export const rescanMembers = Effect.gen(function* () {
 });
 ```
 
-`registry.events` streams future `RunnerEvent` observations. The exported `RunnerEvent` value provides constructors, `$is` and `$match`. `Ran`, `Failed` and `Dropped` all carry `projection: string` and `params: Readonly<Record<string, string>>`. `Projection.Registry.isFor(binding)` matches both the id and encoded params, regardless of key order. `Ran` adds status, units, offsets and `wakeAt: Option<number>` from the completed run; `Failed` adds attempts, `dueAt`, `failure` and `stopped`. A backoff has `Some(dueAt)` in both modes; a stop has `None`. Events use unbounded buffering; scope subscriptions to release them.
+`registry.events` streams future `RunnerEvent` observations. The exported `RunnerEvent` value provides constructors, `$is`, and `$match`. `Ran`, `Failed`, and `Dropped` all carry `projection: string` and `params: Readonly<Record<string, string>>`. `Projection.Registry.isFor(binding)` matches both the ID and encoded params, regardless of key order. `Ran` adds status, units, offsets, and `wakeAt: Option<number>` from the completed run. `Failed` adds attempts, `dueAt`, `failure`, and `stopped`. A backoff has `Some(dueAt)` in both modes, and a stop has `None`. Events use unbounded buffering, so scope subscriptions to release them.
 
-`registry.awaitOffset(binding, input, offset)` takes an [`InputOffset`](/docs/reference/core/ids-and-offsets#inputoffset) and waits until the binding's checkpoint for the named input reaches or exceeds the offset. Passing `"-1"` returns at once, while waiting on a real `Offset` for an input that never gets data waits until a unit commits. It subscribes before calling `Projection.saved`, then consumes matching `Ran` events and rereads the checkpoint on matching `Failed` events to include progress committed before a later unit failed. A binding whose generation differs from the attached runner fails with `ProjectionFault` (phase `load`, reason `GenerationMismatch`) before the checkpoint read. It requires the checkpoint read's services and fails with `NotAttached` or `ProjectionFault`. It has no timeout: callers add `Effect.timeout`. Its subscription closes on completion or interruption. This observes one live process or object instance.
+`registry.awaitOffset(binding, input, offset)` takes an [`InputOffset`](/docs/reference/core/ids-and-offsets#inputoffset) and waits until the binding's checkpoint for the named input reaches or exceeds the offset. Passing `"-1"` returns at once, while waiting on a real `Offset` for an input that never gets data waits until a unit commits. It subscribes before calling `Projection.saved`, then consumes matching `Ran` events and rereads the checkpoint on matching `Failed` events to include progress committed before a later unit failed. A binding whose generation differs from the attached runner fails with `ProjectionFault` (phase `load`, reason `GenerationMismatch`) before the checkpoint read. It requires the checkpoint read's services and fails with `NotAttached` or `ProjectionFault`. It has no timeout, so callers should add `Effect.timeout`. Its subscription closes on completion or interruption. This observes one live process or object instance.

@@ -1,13 +1,13 @@
 ---
 title: Trim
-description: Remove the old messages of a JSON or bytes stream, or store messages that you choose in their place, so that a log does not grow forever.
+description: Remove old messages from a JSON or byte stream, or replace them with messages you choose, so a log does not grow without bound.
 ---
 
-A stream keeps every message that it gets. `trim` removes the messages up to an offset that you choose. `compact` does the same, and stores the messages that your `replace` function returns in their place.
+A stream keeps every message appended to it. `trim` removes messages up to an offset you choose. `compact` removes the same messages and stores the ones your `replace` function returns in their place.
 
 The handles of JSON and byte streams have both. The handle of a [`Streamsy.state`](/docs/streams/durable-state) declaration has neither, because they can lose rows. It has its own [`compact`](/docs/streams/compact), which takes no `replace`.
 
-**Before the first trim, read [Before the first trim in production](#before-the-first-trim-in-production).** A reader that is behind the cut gets the error `OffsetGone`, and an older client takes that for a deleted stream.
+**Before the first trim, read [Before the first trim in production](#before-the-first-trim-in-production).** Any reader behind the cut fails with `OffsetGone`, which older clients mistake for a deleted stream.
 
 ## Trim a stream
 
@@ -28,15 +28,15 @@ const trimOrders = (through: Offset) =>
   });
 ```
 
-`through` is the last message to remove. It must be the offset of a message in the stream: a tail from `head`, the `offset` of an append or of a read batch, or the offset of an item in a projection.
+`through` is the last message to remove. It must be the offset of a message in the stream, such as a tail from `head`, the `offset` of an append or read batch, or an item offset in a projection.
 
 `removed` counts the messages that were removed. When an earlier trim or compact already covers `through`, the call removes nothing and succeeds with `removed: 0`, so you can repeat a call safely.
 
-Appends can continue during a trim. The tail, the `closed` state and the expiry of the stream do not change, and a trim does not wake live readers. You can trim a whole stream at its tail. The next append then gets the offset that it would have had.
+Appends can continue during a trim. The tail, closed state, and expiry of the stream do not change, and a trim does not wake live readers. You can trim a whole stream at its tail. The next append then gets the offset that it would have had.
 
 ## Choose `through` by age
 
-Streamsy has no rule for the age of a message, so your application chooses the offset. A fold over the stream can find it from a time in the messages, because each entry of a fold has the offset of its item. This fold keeps, for each day, the offset of the last message before that day began:
+Streamsy does not track message age, so your application chooses the cutoff offset. A projection fold can find that offset from a timestamp inside the messages, because each entry carries its item offset. This fold records the offset of the last message before each day begins:
 
 ```ts
 import { Offset, Streamsy } from "@streamsy/core";
@@ -146,7 +146,7 @@ Each message that `replace` gets is a `Stored` value, with an `item` and an `off
 - **To change an item, return `{ item }`.** Do not mutate the `item` of a `Stored` value. Streamsy copies the old bytes, so it would not store the change.
 - **`replace` can run more than once.** It runs again when another trim or compact of the stream commits while it runs. It must have no side effects.
 - **`replace` also gets what it stored before.** The result of the last compact is a part of the stream. The ledger above therefore counts an `opening-balance` as an amount.
-- **New messages are in memory until the write.** A copied message is in memory only as its offset, so filter a large stream and write small summaries.
+- **New messages stay in memory until the write.** A copied message holds only its offset in memory. Filter large streams by returning `Stored` values, and keep newly constructed summaries small.
 - **A failure changes nothing.** When `replace` fails, `compact` fails with the same error and the stream stays as it was.
 
 ## What readers see
@@ -187,16 +187,16 @@ A projection stops on `OffsetGone` unless you set [`onOffsetGone`](/docs/project
 
 ## Before the first trim in production
 
-- **Update every client first.** A client needs a Streamsy version that knows `OffsetGone` before the first trim or compact, of any stream. An older client reports the HTTP `410` as `StreamGone`, as if the stream were deleted. A client for another language must read the header [`stream-earliest-offset`](/docs/reference/http/protocol#read).
+- **Update every client first.** Before trimming or compacting any stream, upgrade every client to a Streamsy version that handles `OffsetGone`. Older clients report the HTTP `410` response as `StreamGone`, as if the stream were deleted. Clients in other languages must read the [`stream-earliest-offset`](/docs/reference/http/protocol#read) header.
 - **Expose `stream-earliest-offset` to browsers.** If a browser on another origin reads the stream, add this header to the `exposedHeaders` of your [CORS policy](/docs/servers/http#browsers-and-cors). Without it the browser hides the header, and even an updated client reports `StreamGone`.
 - **Update every process that opens the database first.** The trim point needs a new [storage schema version](/docs/reference/storage/sql-storage#sqlstoragelayer). An older Streamsy version refuses to open the upgraded database.
 - **Let projections pass `through`.** Let every pinned projection unit settle before the trim. A retry of a pinned unit whose messages are gone can fail with [`RangeUnreproducible`](/docs/projections/checkpoints#faults).
-- **Expect cached pages for some minutes.** HTTP caches can keep an old catch-up page from an offset for up to 6 minutes, so a reader can still get removed messages from one. A read from the start always asks the server, and its `etag` changes with each trim or compact, so the reader gets the new page.
+- **Expect cached pages for up to 6 minutes.** HTTP caches can keep an old catch-up page from an offset for up to 6 minutes, so a reader can still get removed messages from one. A read from the start always asks the server, and its `etag` changes with each trim or compact, so the reader gets the new page.
 - **Shrink SQLite files yourself.** SQLite keeps the freed pages for later writes. Run `VACUUM` after a large trim to [shrink the file](/docs/storage/sqlite#shrink-the-file).
 
 ## Forks
 
-A stream that has a fork, or is one, cannot be trimmed, and the call fails with `InvalidTrimRequest`. The reverse also holds: a `fork` of a trimmed stream fails with `CreateConflict`, with no `reason`.
+You cannot trim a fork or a stream that has forks. Calling `trim` on either fails with `InvalidTrimRequest`. Forking a trimmed stream also fails, with `CreateConflict` and no `reason`.
 
 ## Errors
 
@@ -212,7 +212,7 @@ A stream that has a fork, or is one, cannot be trimmed, and the call fails with 
 | `NotSupported`        | The stream is bound over `RemoteStreams`. Call it in the process that owns the storage. HTTP has no route |
 | `InvalidStreamParams` | Parameterized handles only: a parameter value cannot form a valid stream ID                               |
 
-`compact` also fails with the errors of `replace`. An empty bytes item is a defect, as it is in an append.
+`compact` also fails with any error thrown by `replace`. An empty `Uint8Array` item is a defect, just as in `append`.
 
 ## Next steps
 

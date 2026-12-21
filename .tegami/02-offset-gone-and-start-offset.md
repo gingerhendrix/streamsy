@@ -49,7 +49,7 @@ Pass `expectedOffset: "-1"` to append only when nothing was ever appended to the
 yield * orders.append([{ type: "opened" }], { expectedOffset: "-1" });
 ```
 
-If the stream already has an append, the call fails with `OffsetMismatch` and writes nothing. A saved zero offset still works as `expectedOffset`. `"now"` is not a valid `expectedOffset`: HTTP answers 400, and an untyped `Writer.append` call fails with `InvalidAppendRequest`.
+If the stream already has an append, the call fails with `OffsetMismatch` and writes nothing. A saved zero offset still works as `expectedOffset`. `"now"` is not a valid `expectedOffset`. Over HTTP it answers 400, and an untyped `Writer.append` call fails with `InvalidAppendRequest`.
 
 A projection trigger starts at `"-1"` before its first read, and `registry.rescan` resets its cursor to `"-1"`. A cursor saved as the zero offset by an older version still works, so upgrading requires no data change. An older version cannot read a saved `"-1"`, so rolling back after a rescan fails that trigger until you upgrade again.
 

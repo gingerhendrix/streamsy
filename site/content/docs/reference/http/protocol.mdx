@@ -13,7 +13,7 @@ import type { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/h
 
 `Http` serves the Durable Streams protocol over HTTP. An application mounts [`Http.routes`](#httproutes) for a group. Protocol tools and hosts use the other exports. See [Expose streams over HTTP](/docs/servers/http#the-protocol-routes).
 
-Host authors import the protocol program, the stream path, the live socket frames and the shutdown signal from `@streamsy/http/adapter`, with each name at the top level. This page shows them in the `HttpAdapter.` form. `routes` from `@streamsy/http/adapter` is the raw protocol route, with no access rules. It is not `Http.routes`.
+Host authors import the protocol program, the stream path, the live socket frames, and the shutdown signal from `@streamsy/http/adapter`, with each name at the top level. This page shows them in the `HttpAdapter.` form. `routes` from `@streamsy/http/adapter` is the raw protocol route, with no access rules. It is not `Http.routes`.
 
 ```ts
 import { ShutdownSignal, routes } from "@streamsy/http/adapter";
@@ -55,7 +55,7 @@ same<typeof routes, typeof Http.routes>(true);
 
 `routes` returns an `HttpRouter` route Layer that serves the protocol for each stream class in `group`, under `options.prefix`. The Layer needs the service of each class in the group, so provide a storage Layer for the group. It also needs the services of each source in `options.snapshots`, which `Http.SnapshotServices` gives as a union.
 
-- `routes` answers 404 to a request for an id that no class owns.
+- `routes` answers 404 to a request for an ID that no class owns.
 - `routes` answers 405, with an `allow` header, to a method that the access of the class does not allow.
 - `routes` answers 400 to a request for the bare prefix on a `Wildcard` group, or 404 on a typed group.
 - `routes` removes one trailing `/` from `prefix`, so `/streams/` is the same as `/streams`.
@@ -82,11 +82,11 @@ interface RoutesOptions<
 same<RoutesOptions, Http.RoutesOptions>(true);
 ```
 
-`RoutesOptions` holds the options of `routes`: the [`HttpOptions`](#httpadapterhttpoptions) except `pathPrefix`, and these three. `Sources` is the tuple of snapshot sources, so that the mount requires their services.
+`RoutesOptions` holds the options of `routes` (the [`HttpOptions`](#httpadapterhttpoptions) except `pathPrefix`, plus these three). `Sources` is the tuple of snapshot sources, so the mount requires their services.
 
 | Option      | Meaning                                                                                                   |
 | ----------- | --------------------------------------------------------------------------------------------------------- |
-| `prefix`    | The path under which the stream ids are served. The default is `/`                                        |
+| `prefix`    | The path under which the stream IDs are served. The default is `/`                                        |
 | `access`    | One access level for every class, or a function that returns the access level of each class               |
 | `snapshots` | [Sources](#httpsnapshotsource) for [snapshot reads](#snapshot-reads), asked in order. The default is none |
 
@@ -174,7 +174,7 @@ declare function app(
 same<typeof app, typeof HttpAdapter.app>(true);
 ```
 
-`app` returns the HTTP program of the whole protocol, over the generic `StreamsReader` and `StreamsWriter`. It serves every id under `pathPrefix`, with no access rules. `routes` runs it for each request that a class owns, and `routes` from `@streamsy/http/adapter` mounts it unchanged.
+`app` returns the HTTP program of the whole protocol, over the generic `StreamsReader` and `StreamsWriter`. It serves every ID under `pathPrefix`, with no access rules. `routes` runs it for each request that a class owns, and `routes` from `@streamsy/http/adapter` mounts it unchanged.
 
 `app` answers every request and never fails. It maps each protocol error to its HTTP status, for example `StreamNotFound` to 404 and `OffsetMismatch` to 409. `app` answers 500 for a `StorageFault` or a `TransportFault`, and 413 for a body larger than `maxMessageSize`. Every response has the [`securityHeaders`](#httpsecurityheaders).
 
@@ -204,7 +204,7 @@ declare function routes(
 same<typeof routes, typeof HttpAdapter.routes>(true);
 ```
 
-`routes` returns an `HttpRouter` route Layer that serves the whole protocol for every id under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
+`routes` returns an `HttpRouter` route Layer that serves the whole protocol for every ID under `prefix`, over `StreamsReader` and `StreamsWriter`. It has no stream classes and no access rules, so every method is allowed. Adapters and the upstream conformance tests use `routes`. An application uses [`Http.routes`](#httproutes).
 
 `options` takes the options of [`Http.RoutesOptions`](#httproutesoptions) except `access` and `snapshots`. `routes` removes one trailing `/` from `prefix`. It throws a `RangeError` when `prefix` does not start with `/`, or contains `?`, `:`, `#`, `*`, or `//`, and when `sseDeadlineMs` is not a positive finite number.
 
@@ -229,7 +229,7 @@ same<HttpOptions, HttpAdapter.HttpOptions>(true);
 
 | Option            | Meaning                                                                                 |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `pathPrefix`      | The path before each stream id. The default is `/`                                      |
+| `pathPrefix`      | The path before each stream ID. The default is `/`                                      |
 | `sseDeadlineMs`   | The lifetime of an SSE response. The default is 60 s                                    |
 | `maxMessageSize`  | The largest request body, in bytes. The default is 1 MiB                                |
 | `cacheVisibility` | `private` or `public` in the `cache-control` header of a read. The default is `private` |
@@ -271,7 +271,7 @@ same<typeof streamPath, typeof HttpAdapter.streamPath>(true);
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `requiredPathPattern`    | The pattern of a stream path, for example `/streams/{path}`, for error messages                                    |
 | `strip`                  | `pathname` without the prefix. `strip` returns a path without the prefix unchanged                                 |
-| `canonicalizeForkSource` | The stream id of a fork source. It strips the prefix when the source has it, and otherwise removes one leading `/` |
+| `canonicalizeForkSource` | The stream ID of a fork source. It strips the prefix when the source has it, and otherwise removes one leading `/` |
 
 ### `Http.securityHeaders`
 
@@ -292,7 +292,7 @@ same<typeof securityHeaders, typeof Http.securityHeaders>(true);
 
 ## Live sockets
 
-`live=websocket` is a Streamsy extension. Only the Cloudflare object host accepts the upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). `read` and `app` answer `live=websocket` with `426 Upgrade Required` after the offset checks, so a client falls back to long-poll. These exports hold the frames and close codes of the `streamsy-live.v1` protocol, for hosts and clients. `HttpAdapter.HttpLiveMode` is the type of the `live` query value: `"long-poll" | "sse" | "websocket"`.
+`live=websocket` is a Streamsy extension. Only the Cloudflare object host accepts the upgrade. See [Follow streams over WebSockets](/docs/servers/cloudflare/live-sockets). `read` and `app` answer `live=websocket` with `426 Upgrade Required` after the offset checks, so a client falls back to long polling. These exports hold the frames and close codes of the `streamsy-live.v1` protocol, for hosts and clients. `HttpAdapter.HttpLiveMode` is `"long-poll" | "sse" | "websocket"`, the type of the `live` query value.
 
 ### `HttpAdapter.LiveCloseCode`
 
@@ -316,7 +316,7 @@ same<typeof LiveCloseCode, typeof HttpAdapter.LiveCloseCode>(true);
 same<LiveCloseCode, HttpAdapter.LiveCloseCode>(true);
 ```
 
-`LiveCloseCode` names the close codes of a live socket. `closeCodeForStatus` maps a read status to one: 404 to `NotFound`, 410 to `Gone`, and any other status to `InternalError`. With the headers of the response as its second argument, it maps a 410 that has `stream-earliest-offset` to `CatchUpRequired`. The client then reads over HTTP and gets [`OffsetGone`](/docs/reference/core/errors#offsetgone).
+`LiveCloseCode` names the close codes of a live socket. `closeCodeForStatus` maps 404 to `NotFound`, 410 to `Gone`, and any other read status to `InternalError`. With the headers of the response as its second argument, it maps a 410 that has `stream-earliest-offset` to `CatchUpRequired`. The client then reads over HTTP and gets [`OffsetGone`](/docs/reference/core/errors#offsetgone).
 
 ### `HttpAdapter.openFrame` and `HttpAdapter.controlFrame`
 
@@ -366,7 +366,7 @@ same<typeof closeCodeForStatus, typeof HttpAdapter.closeCodeForStatus>(true);
 same<LiveBatch, HttpAdapter.LiveBatch>(true);
 ```
 
-`openFrame` returns the JSON text of the first frame, a `LiveOpenFrame`. `controlFrame` returns the JSON text of a `control` frame, a `LiveControlFrame`. A client parses each text frame as one of the two types. A batch's `nextOffset`, and so the control frame's `streamNextOffset`, is a `StartOffset`: a socket whose first catch-up page is over its byte cap sends the requested start, which can be `-1` or `now`. It follows the SSE control rules: a closed batch has `streamClosed` and no `streamCursor` or `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
+`openFrame` returns the JSON text of the first frame, a `LiveOpenFrame`. `controlFrame` returns the JSON text of a `control` frame, a `LiveControlFrame`. A client parses each text frame as one of the two types. A batch's `nextOffset`, and therefore the control frame's `streamNextOffset`, is a `StartOffset`. A socket whose first catch-up page exceeds its byte cap sends the requested start, which can be `-1` or `now`. It follows the SSE control rules, so a closed batch has `streamClosed` and omits `streamCursor` and `upToDate`. `HttpAdapter.nextCursor(previous)` is an Effect that returns the cursor a long-poll response would carry after `previous`.
 
 ### `HttpAdapter.isLiveUpgrade` and `HttpAdapter.upgradeRequired`
 
@@ -557,7 +557,7 @@ An SSE response ends between batches after `sseDeadlineMs` (60 s by default, sca
 
 #### `Stream-Touch`
 
-By the Durable Streams protocol, each read that reaches the server renews the expiry of a stream created with `Stream-TTL`. `Stream-Touch: false` on a `GET` is a Streamsy extension that turns the renewal off for that request. The read then observes the stream: it does not move the expiry and commits no renewal. A read of a stream whose expiry has already passed still deletes the stream, as any read does. It applies to catch-up reads, long polls and SSE responses. Any other value, or no header, keeps the renewal. A `HEAD` never renews.
+By the Durable Streams protocol, each read that reaches the server renews the expiry of a stream created with `Stream-TTL`. `Stream-Touch: false` on a `GET` is a Streamsy extension that turns the renewal off for that request. The read observes the stream without moving the expiry or committing a renewal. A read of a stream whose expiry has already passed still deletes the stream, as any read does. It applies to catch-up reads, long polls, and SSE responses. Any other value, or no header, keeps the renewal. A `HEAD` never renews.
 
 The header maps to `touch: false` on [`ReadOptions` and `ReadNextOptions`](/docs/reference/core/options-and-results#readoptions). `RemoteStreams` sends it when a read passes `touch: false`, and every projection input read does. A server that ignores the header renews the TTL, so the header is always safe to send. A live read over `live=websocket` does not carry it. `Http.routes` lists `Stream-Touch` in its preflight `access-control-allow-headers`.
 
@@ -605,6 +605,6 @@ A successful append answers with `stream-next-offset`, plus `stream-closed: true
 | 413    | The body exceeds `maxMessageSize`                                                                                                                                       |
 | 503    | `StreamBusy`. Retry later                                                                                                                                               |
 
-The 409 response headers identify the rejection: `StreamClosed` sets `stream-closed: true` and `stream-next-offset`, `OffsetMismatch` sets `stream-next-offset`, `ProducerGap` sets `producer-expected-seq` and `producer-received-seq`, and `AppendConflict` sets `stream-conflict-reason` to `sequence` or `content-type`.
+The 409 response headers identify the rejection. `StreamClosed` sets `stream-closed: true` and `stream-next-offset`, `OffsetMismatch` sets `stream-next-offset`, `ProducerGap` sets `producer-expected-seq` and `producer-received-seq`, and `AppendConflict` sets `stream-conflict-reason` to `sequence` or `content-type`.
 
 The remote Layer sends `expectedOffset` and `producer` unless the matching `capabilities` flag is `false`. Both flags default to `true`. When the flag is `false`, the append fails locally with `NotSupported` (`feature: "expected-offset"` or `"producer"`) before sending a request, and the error's `hint` names the flag ([Connect to a remote server](/docs/servers/remote#capabilities)).

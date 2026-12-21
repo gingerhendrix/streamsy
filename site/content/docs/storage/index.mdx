@@ -3,7 +3,7 @@ title: Storage
 description: Choose a storage Layer for your streams, projections, State tables, and Views, and understand layer lifetimes and storage owners.
 ---
 
-A Streamsy program depends on typed stream services, not on a specific database. A storage `Layer` provides the stream services for a `Streamsy.group(...)` and decides where data lives—in SQLite, Postgres, MySQL, or process memory. Swap the `Layer` and your application code stays the same.
+A Streamsy program depends on typed stream services, not on a specific database. A storage `Layer` provides the stream services for a `Streamsy.group(...)` and stores their data in SQLite, Postgres, MySQL, or process memory. Swap the `Layer` and your application code stays the same.
 
 ```ts
 // @filename: streams.ts
@@ -117,7 +117,7 @@ try {
 }
 ```
 
-Both calls share the same streams. Long-running servers keep one scope open for the lifetime of the process—see [Run a process server](/docs/servers/process).
+Both calls share the same streams. Long-running servers keep one scope open for the lifetime of the process. See [Run a process server](/docs/servers/process).
 
 ## Several backends
 
@@ -152,11 +152,11 @@ const provided: Effect.Effect<unknown, unknown, never> = program.pipe(Effect.pro
 
 Here `Drafts` lives in memory and `Journal` lives in `journal.sqlite`. Each storage `Layer` is a separate **storage owner**:
 
-- A fork stays inside one storage owner—its source stream must live in the same `Layer`.
+- A fork stays inside one storage owner. Its source stream must live in the same `Layer`.
 - One mutation or `StorageOwner.withTransaction` transaction writes to one owner only.
 - The merged `Layer` keeps only one of the two `StorageOwner` services. Build a projection, `StateTable`, or `Views` host over one storage `Layer`.
 - A group checks for overlapping stream templates only among its own members. Put every stream served by one HTTP router in a single group.
-- For projections, `transaction: true` requires every output on the transaction owner; omitting `transaction: true` can write to existing outputs on another owner through pinned producer positions. See [Several backends](/docs/projections/checkpoints#several-backends).
+- For projections, `transaction: true` requires every output to live on the transaction owner. Without `transaction: true`, a projection can write to existing outputs on another owner through pinned producer positions. See [Several backends](/docs/projections/checkpoints#several-backends).
 
 ## Testing
 
@@ -164,9 +164,9 @@ Application tests provide `MemoryStorage.layer(group)` to the same program that 
 
 ## Next steps
 
-- [SQLite](/docs/storage/sqlite) — Bun, Node, and Deno
-- [Durable Objects](/docs/storage/durable-objects) — Cloudflare Durable Object SQLite storage
-- [Postgres](/docs/storage/postgres) — shared Postgres databases with `@effect/sql-pg`
-- [MySQL](/docs/storage/mysql) — shared MySQL 8.0.17+ databases with `@effect/sql-mysql2`
-- [Memory](/docs/storage/memory) — in-memory hosts for tests and prototypes
-- [Write a storage adapter](/docs/storage/adapter) — implement the storage contract for a custom backend
+- [SQLite](/docs/storage/sqlite): Bun, Node, and Deno.
+- [Durable Objects](/docs/storage/durable-objects): Cloudflare Durable Object SQLite storage.
+- [Postgres](/docs/storage/postgres): Shared Postgres databases with `@effect/sql-pg`.
+- [MySQL](/docs/storage/mysql): Shared MySQL 8.0.17+ databases with `@effect/sql-mysql2`.
+- [Memory](/docs/storage/memory): In-memory hosts for tests and prototypes.
+- [Write a storage adapter](/docs/storage/adapter): Implement the storage contract for a custom backend.

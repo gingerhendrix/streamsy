@@ -16,7 +16,7 @@ import {
 import type { Context, Schedule } from "effect";
 ```
 
-A runner fails with a `ProjectionFault`, or with the error of the handler itself. `follow` retries retryable projection faults under `ProjectionRetry`. Attached bindings use their own backoff; `ProjectionRetry` paces retryable failures of the runner's own storage operations. See [Faults](/docs/projections/checkpoints#faults).
+A runner fails with a `ProjectionFault`, or with the error of the handler itself. `follow` retries retryable projection faults under `ProjectionRetry`. Attached bindings use their own backoff, while `ProjectionRetry` paces retryable failures of the runner's own storage operations. See [Faults](/docs/projections/checkpoints#faults).
 
 ## `ProjectionFault`
 
@@ -109,13 +109,13 @@ const handled = run.pipe(
 
 ### Reasons
 
-Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`. `InputNotFound` has a required `stream`, the id of the input stream to create. `InvalidWakeTime` has a required `wakeAt`, the time that the handler returned. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
+Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. `HistoryUnavailable` also has an optional `stream`. `InputNotFound` has a required `stream`, the ID of the input stream to create. `InvalidWakeTime` has a required `wakeAt`, the time that the handler returned. The reasons that `@streamsy/projection` exports have an `isRetryable` getter. The reasons from `@streamsy/core` are the core errors themselves.
 
 | Reason                   | From                   | Meaning                                                                                                                             |
 | ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `TokenConflict`          | `@streamsy/projection` | Another writer changed the record first                                                                                             |
 | `HistoryUnavailable`     | `@streamsy/projection` | An input does not have the history after its checkpoint offset, or was deleted                                                      |
-| `InputNotFound`          | `@streamsy/projection` | An input stream does not exist: it was never created, or was removed                                                                |
+| `InputNotFound`          | `@streamsy/projection` | An input stream does not exist because it was never created, or was removed                                                         |
 | `RetiredGeneration`      | `@streamsy/projection` | The checkpoint is a retirement tombstone                                                                                            |
 | `RangeUnreproducible`    | `@streamsy/projection` | A pinned range cannot be read again                                                                                                 |
 | `IdentityMismatch`       | `@streamsy/projection` | An input or a tail differs from the stored identity                                                                                 |
@@ -128,16 +128,16 @@ Each reason is a `Schema.TaggedError` with a `message` and an optional `cause`. 
 | `InvalidWakeTime`        | `@streamsy/projection` | A `process` handler returned `Projection.wakeAt` with a time that is not a non-negative safe integer in epoch milliseconds          |
 | `StorageFault`           | `@streamsy/core`       | Storage or SQL failed. A SQL failure takes its retry flag from the SQL error                                                        |
 | `TransportFault`         | `@streamsy/core`       | The remote transport failed                                                                                                         |
-| `StreamBusy`             | `@streamsy/core`       | An output stream is busy; retry later                                                                                               |
-| `DecodeFault`            | `@streamsy/core`       | An input message, a trigger message or a tails vector does not decode                                                               |
-| `EncodeFault`            | `@streamsy/core`       | An output item, a row or a state value does not encode                                                                              |
-| `InvalidStreamParams`    | `@streamsy/core`       | A routed output's route value cannot form a stream id. See [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) |
+| `StreamBusy`             | `@streamsy/core`       | An output stream is busy. Retry later                                                                                               |
+| `DecodeFault`            | `@streamsy/core`       | An input message, a trigger message, or a tails vector does not decode                                                              |
+| `EncodeFault`            | `@streamsy/core`       | An output item, a row, or a state value does not encode                                                                             |
+| `InvalidStreamParams`    | `@streamsy/core`       | A routed output's route value cannot form a stream ID. See [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) |
 
 `ProjectionFaultReason` is the `Schema.Union` of these classes, and `ProjectionFaultReasonTag` is the union of their tags, which [`RunnerFailure.reason`](/docs/reference/projection/runners#projectionregistry) holds.
 
-The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream, or runner that hit a non-retryable fault. They also stop a binding when a handler fails with the `NonRetryable` marker or a boolean `isRetryable: false`. Other handler errors and defects retry. `follow` fails its stream on handler errors, defects, and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again: fix the handler or the data, then retry the binding.
+The fault's `isRetryable` is the retry flag of its reason. It is `true` for `TokenConflict` and `StreamBusy`, and for a `StorageFault` or `TransportFault` whose own flag is `true`. Every other reason is non-retryable. Attached runners stop the binding, trigger stream, or runner that hit a non-retryable fault. They also stop a binding when a handler fails with the `NonRetryable` marker or a boolean `isRetryable: false`. Other handler errors and defects retry. `follow` fails its stream on handler errors, defects, and non-retryable faults. `run` retries no fault. After `HistoryUnavailable` or `RangeUnreproducible`, recover with a new generation. After `InputNotFound`, create the input stream and run again. `InputNotFound` is non-retryable because no retry creates the stream. `InvalidWakeTime` is non-retryable because the same input gives the same time again. Fix the handler or the data, then retry the binding.
 
-A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output and an output item that the handler type does not allow are defects: the effect dies with a `RangeError` that names the option or output. A declared output of a `transaction: true` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [Transaction](/docs/reference/projection/constructors#transaction).
+A bad `limit` or `repairIntervalMs`, a list `limit` of a `StateTable`, an undeclared output, and an output item that the handler type does not allow are defects that die with a `RangeError` naming the option or output. A declared output of a `transaction: true` projection on another storage owner is also a defect, not `UnsupportedComposition`. See [Transaction](/docs/reference/projection/constructors#transaction).
 
 ## `NonRetryable`
 
@@ -190,7 +190,7 @@ same<InvalidBinding["_tag"], Real.InvalidBinding["_tag"]>(true);
 
 The methods of [`Projection.Registry`](/docs/reference/projection/runners#projectionregistry) fail with these errors, not with a `ProjectionFault`.
 
-- `NotAttached` names a `projection` id that no runner attached on the registry's storage owner. Every control method and `awaitOffset` can fail with it.
+- `NotAttached` names a `projection` ID that no runner attached on the registry's storage owner. Every control method and `awaitOffset` can fail with it.
 - `InvalidBinding` names the `projection` and the encoded `params` that do not round-trip through the attached declaration's param codecs, including missing or extra keys. `registry.schedule` fails with it before it writes any mark. [`Projection.bindings`](/docs/reference/projection/runners#projectionbindings) fails with it for a stored binding whose params the current codecs cannot read.
 
 ## `ProjectionRetry`
@@ -208,7 +208,7 @@ same<typeof ProjectionRetry, typeof Real.ProjectionRetry>(true);
 
 `ProjectionRetry` is a `Context.Reference`, with the key `"@streamsy/projection/ProjectionRetry"`, that holds the default retry schedule of [`Projection.follow`](/docs/reference/projection/runners#projectionfollow), [`Projection.attach`](/docs/reference/projection/runners#projectionattach), and [`ProjectionWakeup`](/docs/reference/projection/runners#projectionwakeup). The `retry` option of `follow` or `passRetry` of either attach host takes precedence over it.
 
-For attached runners the schedule controls timing only: the runner calls it once per retryable failed pass with no input. A dying step is logged and treated as exhaustion. Retryable binding failures back off separately, by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), in both durability modes; a finite pass policy does not stop them.
+For attached runners, the schedule controls timing only. The runner calls it once per retryable failed pass with no input. A dying step is logged and treated as exhaustion. Retryable binding failures back off separately, by default from 1 s doubling to 1 hour under the declaration's [binding retry policy](/docs/reference/projection/runners#binding-retry), in both durability modes. A finite pass policy does not stop them.
 
 The default schedule never stops. Its delay starts at 200 ms, doubles after each retry, has jitter, and is at most 30 s. To change the default for every runner, provide another schedule for `ProjectionRetry`.
 

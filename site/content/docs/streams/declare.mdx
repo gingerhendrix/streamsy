@@ -23,7 +23,7 @@ export class Blobs extends Streamsy.bytes<Blobs>()("Notes/Blobs", "blobs/:blobId
 }) {}
 ```
 
-The first argument is a global Effect service key, so prefix it with an application namespace (such as `Notes/Notes`) to avoid collisions between classes. The second argument is the ID template mapping parameters to one stream ID, and the third argument supplies parameter codecs and factory options.
+The first argument is a global Effect service key, so prefix it with an application namespace (such as `Notes/Notes`) to avoid collisions between classes. The second argument is the ID template that maps parameters to a stream ID. The third argument supplies parameter codecs and factory options.
 
 ## Factories
 
@@ -41,9 +41,9 @@ Pick the factory that matches the data you store:
 
 `Streamsy.bytes<Self>()(name, template, { params?, contentType? })`
 
-Byte streams store raw `Uint8Array` payloads with `contentType` defaulting to `application/octet-stream`. For a singleton stream, the third options argument is optional.
+Byte streams store raw `Uint8Array` payloads. `contentType` defaults to `application/octet-stream`, and a singleton stream can omit the third options argument.
 
-One `append` call concatenates its items into a single stored message, and an HTTP read concatenates every message in the batch into a single response body. Because the protocol does not frame byte streams, encode record boundaries (such as newline delimiters) inside the bytes if readers need them, as described in [Durable Streams Core Concepts](https://durablestreams.com/concepts).
+One `append` call concatenates its items into a single stored message, and an HTTP read concatenates every message in the batch into a single response body. The protocol does not frame byte streams. If readers need record boundaries, encode them inside the bytes (for example with newline delimiters), as described in [Durable Streams Core Concepts](https://durablestreams.com/concepts).
 
 ### JSON streams
 
@@ -63,7 +63,7 @@ Durable State streams store keyed row upserts, deletes, and control messages acr
 
 `Frontier.stream<Self>()(name, template, { params? })`
 
-Frontier streams are Durable State streams with a single `stream` collection recording the latest offset of each source stream in a family. The third argument is optional for singleton streams. Read [Frontier streams](/docs/streams/frontier) for writing and following frontiers.
+A frontier stream is a Durable State stream with a single `stream` collection that records the latest offset of each source stream in a family. Singleton streams can omit the third argument. Read [Frontier streams](/docs/streams/frontier) to write and follow frontiers.
 
 ### Custom streams
 
@@ -75,7 +75,7 @@ Custom streams support ID grammars that a path template cannot express, plus the
 
 A template is a relative path of literal segments and `:name` parameters. Every `:name` in the template must appear in `params`, and every key in `params` must appear in the template, or TypeScript rejects the declaration.
 
-Each entry in `params` is a codec decoding from a string, so parameters can decode to numbers or branded types. `parse` returns `Option.none()` when an ID does not match the template or a parameter fails to decode.
+Each entry in `params` decodes from a string, so parameters can decode to numbers or branded types. `parse` returns `Option.none()` when an ID does not match the template or a parameter fails to decode.
 
 ```ts
 // @include: declare-streams
@@ -103,7 +103,7 @@ const owns = Versions.match("notes"); // false
 | `parse(id)`       | `Option.some(params)` if the ID matches and decodes, otherwise `Option.none()`                                                                   |
 | `match(id)`       | `true` when the class owns the ID                                                                                                                |
 
-The `RangeError` from `address(params)` has the [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) as its `cause`. Use `address` for params that your code chooses. For a value from a request or a user, call `at(params)` on the service: the handle's `address` is an Effect that fails with `InvalidStreamParams` and never throws.
+The `RangeError` from `address(params)` sets [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams) as its `cause`. Use `address` for parameters your code chooses. For untrusted input from a request or a user, call `at(params)` on the service instead. The handle's `address` is an Effect that fails with `InvalidStreamParams` and never throws.
 
 Every template and resolved stream ID enforces four path rules:
 
@@ -113,7 +113,7 @@ Every template and resolved stream ID enforces four path rules:
 
 ## Singleton streams
 
-A template without `:name` segments (such as `"notes"`) declares a **singleton stream** representing one fixed stream ID. Singleton streams omit `params` (though `params: {}` is accepted), and `Streamsy.bytes` and `Frontier.stream` omit the entire options object when no other options are set:
+A template without `:name` segments (such as `"notes"`) declares a **singleton stream** with one fixed stream ID. Singleton streams omit `params` (though `params: {}` is accepted). With `Streamsy.bytes` and `Frontier.stream`, you can omit the options object when you set no other options:
 
 ```ts
 import { Streamsy } from "@streamsy/core";
@@ -128,9 +128,9 @@ Singleton and parameterized classes share the class static `address` and differ 
 | Class address      | `Notes.address()` (cached)         | `Blobs.address(params)`          |
 | Service (`yield*`) | `StreamSingleton` with `singleton` | `StreamFamily` with `at(params)` |
 
-Higher-level declarations follow the convention of the stream service: parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`, and [`@streamsy/sync`](/docs/sync/engine) transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params`, and opens a reader with `open()` instead of `open(params)` because each run starts a new reader.
+Higher-level declarations follow the same convention. Parameterless [projections](/docs/projections/define), [State tables](/docs/projections/state-table), and [View circuits](/docs/views/declare-and-run) expose a cached `.singleton` property instead of `.at(params)`. In [`@streamsy/sync`](/docs/sync/engine), transactions bind singleton State streams with `tx.at(State)`. A parameterless [`View.live`](/docs/sync/live) declaration (`LiveReaders`) also omits `params` and opens a reader with `open()` instead of `open(params)`, because each call starts a new reader.
 
-Because TypeScript inspects the template's literal type to choose the params of `address` and the shape of the service, pass the template inline or annotate variables `as const`. Interpolated template literals such as `` `pg/${publication}` `` widen to `string` unless marked `as const` (and `:name` segments must stay in the literal parts). For runtime-only IDs, use [`Streamsy.custom`](/docs/streams/custom).
+TypeScript inspects the template's literal type to infer the parameters of `address` and the service shape. Pass the template inline or annotate variables with `as const`. Interpolated template literals such as `` `pg/${publication}` `` widen to `string` unless marked `as const`, and `:name` segments must stay in the literal parts. For runtime-only IDs, use [`Streamsy.custom`](/docs/streams/custom).
 
 ```ts
 import { Schema } from "effect";
@@ -164,7 +164,7 @@ export const notesApp = Streamsy.group(Notes, Blobs);
 
 ## Stream handles
 
-Yield a stream class to access its service. Every stream operation runs on a [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) targeting a single stream:
+Yield a stream class to get its service. Every stream operation runs on a [`Streamsy.StreamHandle`](/docs/reference/core/streamsy#streamsystreamhandle) for one stream:
 
 - **Singleton classes:** `yield* Notes` returns a [`Streamsy.StreamSingleton`](/docs/reference/core/streamsy#streamsystreamsingleton), and its `singleton` property is the handle (`(yield* Notes).singleton`). It never fails with `InvalidStreamParams`.
 - **Parameterized classes:** `yield* Blobs` returns a [`Streamsy.StreamFamily`](/docs/reference/core/streamsy#streamsystreamfamily), and `blobs.at(params)` returns a handle without throwing. If a parameter cannot form a valid stream ID (such as an empty string or a value containing `/`), every handle method and `handle.address` fail with [`InvalidStreamParams`](/docs/reference/core/faults#invalidstreamparams).
@@ -205,7 +205,7 @@ const program = Effect.gen(function* () {
 
 ## Offsets
 
-Every message has an opaque branded string [`Offset`](/docs/reference/core/ids-and-offsets#offset) that sorts in write order within its stream. Pass offsets returned by reads or writes back as `offset` or `expectedOffset`. `"-1"` marks the start of a stream: pass it as `offset` to read from the first message, or as `expectedOffset` to append only if nothing was ever appended. Never compare offsets from different streams.
+Every message has an opaque branded string [`Offset`](/docs/reference/core/ids-and-offsets#offset) that sorts in write order within its stream. Pass offsets returned by reads or writes back as `offset` or `expectedOffset`. `"-1"` marks the start of a stream. Pass it as `offset` to read from the first message, or as `expectedOffset` to append only if nothing was ever appended. Never compare offsets from different streams.
 
 ## Results and errors
 
@@ -240,7 +240,7 @@ Operations can also fail with a fault carrying `_tag` and `message` (without a s
 
 ## Protocol services
 
-Low-level adapters, protocol tests, and HTTP handlers use `StreamsReader`, `StreamsWriter`, raw-address `Streams` functions, and `Protocol.layer` from `@streamsy/core/protocol`. Application code should use stream classes and handles instead.
+Low-level adapters, protocol tests, and HTTP handlers use `StreamsReader`, `StreamsWriter`, raw-address `Streams` functions, and `Protocol.layer` from `@streamsy/core/protocol`. Use stream classes and handles in application code instead.
 
 ## Next steps
 

@@ -3,7 +3,7 @@ title: State tables
 description: Index a Durable State stream in SQL tables or memory, keep it current with a projection runner, and read rows by key or in pages.
 ---
 
-`StateTable` indexes the rows of a [Durable State stream](/docs/streams/durable-state) in SQL tables on the stream's `StorageOwner` (or in the heap on a memory owner). The stream remains the source of truth: the table is a disposable index that `StateTable.rebuild` can recreate from the stream alone. For full signatures, read [`StateTable`](/docs/reference/projection/state-table#statetable).
+`StateTable` indexes the rows of a [Durable State stream](/docs/streams/durable-state) in SQL tables on the stream's `StorageOwner` (or in the heap on a memory owner). The stream remains the source of truth. The table is a disposable index that `StateTable.rebuild` can recreate from the stream alone. For full signatures, read [`StateTable`](/docs/reference/projection/state-table#statetable).
 
 A `StateTable` indexes any State stream regardless of who writes it, including plain appends, HTTP clients, `Projection.emit` outputs, or [keyed folds](/docs/projections/fold-by-key). Writers need no awareness of the table.
 
@@ -33,7 +33,7 @@ const WorkspaceTable = StateTable.define(Workspace);
 const table = WorkspaceTable.at({ workspaceId: "main" });
 ```
 
-The table stores each row value as canonical JSON without decoding it through the collection schema during writes. That keeps the index strictly derived from the stream even when old history predates schema changes, while reads decode rows through the current schema. Upserts write rows, deletes remove rows, `reset` clears all rows for the stream, and `snapshot-start` / `snapshot-end` removes any row not upserted within the snapshot, matching [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows).
+The table stores each row value as canonical JSON without decoding it through the collection schema during writes. That keeps the index strictly derived from the stream even when old history predates schema changes, while reads decode rows through the current schema. Upserts write rows, deletes remove rows, `reset` clears all rows for the stream, and `snapshot-start` paired with `snapshot-end` removes any row not upserted within the snapshot, matching [`DurableState.materialize`](/docs/streams/durable-state#read-and-fold-rows).
 
 ## Create the tables
 
@@ -179,7 +179,9 @@ const current = Effect.gen(function* () {
 });
 ```
 
-`sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. When a [trim or compact](/docs/streams/compact#what-readers-see) removed messages that the table has not applied, the read fails with `OffsetGone`, and `sync` clears the rows and starts again from `"-1"` in the same transaction. The table runner does the same. When a runner unit encounters a `reset` (from a compact or appended by your application), it applies the rest of the stream in the same transaction so readers go from the old rows to the current rows in one step and never see partial snapshot rows. That transaction is longer when many messages follow the `reset`, and `table.offset()` can be ahead of the runner's checkpoint until the runner reads the same messages. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
+`sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. When a [trim or compact](/docs/streams/compact#what-readers-see) removes messages that the table has not applied, the read fails with `OffsetGone`, and `sync` clears the rows and starts again from `"-1"` in the same transaction. The table runner does the same.
+
+When a runner unit encounters a `reset` (from a compact or appended by your application), it applies the rest of the stream in the same transaction so readers move from the old rows to the current rows in one step and never see partial snapshot rows. That transaction takes longer when many messages follow the `reset`, and `table.offset()` can be ahead of the runner's checkpoint until the runner reads those messages. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
 `sync` fails only with `ProjectionFault`, with one of these reasons:
 

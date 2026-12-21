@@ -15,7 +15,7 @@ import type { StorageFault, StorageOwner, StreamId, StreamsFault, Streamsy } fro
 import type { Effect, Layer } from "effect";
 ```
 
-The protocol tier reads and writes any stream id, with no codec and no stream class. Storage adapters, protocol tests, and HTTP internals use it. See [Protocol tier](/docs/storage/adapter#protocol-tier).
+The protocol tier reads and writes any stream ID, with no codec and no stream class. Storage adapters, protocol tests, and HTTP internals use it. See [Protocol tier](/docs/storage/adapter#protocol-tier).
 
 This entry point also exports the `Streams` and `StreamRoute` namespaces. They are on the [Streams](/docs/reference/core/streams) and [StreamRoute](/docs/reference/core/stream-route) pages.
 
@@ -37,7 +37,7 @@ declare function layer(
 same<typeof layer, typeof Protocol.layer>(true);
 ```
 
-`layer` returns a Layer that builds the protocol reader and writer over the `StorageOwner` service. It implements the Durable Streams rules on top of the store: offsets, expiry, closed streams, forks, and producer fencing. Provide a [`StorageOwner`](/docs/reference/core/storage#storageowner) Layer to it.
+`layer` returns a Layer that builds the protocol reader and writer over the `StorageOwner` service. It implements Durable Streams rules on top of the store (offsets, expiry, closed streams, forks, and producer fencing). Provide a [`StorageOwner`](/docs/reference/core/storage#storageowner) Layer to it.
 
 Building the Layer dies with a `RangeError` when `longPollTimeoutMs` is not a positive finite number, or when `readLimit` is not a positive safe integer.
 
@@ -95,7 +95,7 @@ import { shop } from "./streams.ts";
 const storage = Protocol.bind(MemoryStorage.layerProtocol(), shop);
 ```
 
-`bind` throws a `RangeError` for the same groups as [`Streamsy.group`](/docs/reference/core/streamsy#streamsygroup), for example when two classes have the same name. When `graph` also provides a `StorageOwner`, each stream service has that owner's [`id`](/docs/reference/core/storage#ownerid) in its `owner` field. Otherwise each build of the Layer gives the services a fresh `remote:` id.
+`bind` throws a `RangeError` for the same groups as [`Streamsy.group`](/docs/reference/core/streamsy#streamsygroup), for example when two classes have the same name. When `graph` also provides a `StorageOwner`, each stream service has that owner's [`id`](/docs/reference/core/storage#ownerid) in its `owner` field. Otherwise each build of the Layer gives the services a fresh `remote:` ID.
 
 ### `Protocol.bindOwned`
 
@@ -114,7 +114,7 @@ declare function bindOwned<A, E, R, const Keys extends ReadonlyArray<Streamsy.An
 same<typeof bindOwned, typeof Protocol.bindOwned>(true);
 ```
 
-`bindOwned` is `bind` for a local protocol Layer. Its output is [`Streamsy.Host<G>`](/docs/reference/core/streamsy#streamsyhost): the service of each stream class in `streams`, and its `Streamsy.Owned` marker. A storage module's own `layer(group)` gives the same output. Use `bindOwned` when a host binds several groups over one protocol Layer that it was given:
+`bindOwned` is `bind` for a local protocol Layer. Its output is [`Streamsy.Host<G>`](/docs/reference/core/streamsy#streamsyhost), providing the service of each stream class in `streams` and its `Streamsy.Owned` marker. A storage module's own `layer(group)` gives the same output. Use `bindOwned` when a host binds several groups over one protocol Layer that it was given:
 
 ```ts
 // @filename: streams.ts
@@ -312,6 +312,6 @@ same<Writer<never>, P.Writer<never>>(true);
 
 `compact` does not check that `id` is a State stream. It fails with `InvalidTrimRequest` when a message up to `through` is not a State message. See [Compact](/docs/streams/compact).
 
-`trim` and `replace` take any stream, and do not check for a State stream, where they can lose rows. `replace` is the `compact` of a JSON or bytes handle, on encoded messages. See [Trim](/docs/streams/trim).
+`trim` and `replace` take any stream, and do not check for a State stream, where they can lose rows. `replace` is the `compact` of a JSON or byte handle, on encoded messages. See [Trim](/docs/streams/trim).
 
 The writer of `RemoteStreams` fails with `NotSupported` for all three, with the feature `trim` for `trim` and `compact` for the others.

@@ -41,7 +41,7 @@ Every item on a Durable State stream is either a change event or a control messa
 | Delete  | `type`, `key`, optional `old_value`, and `headers` with `operation: "delete"`                           |
 | Control | `headers` with `control` set to `"snapshot-start"`, `"snapshot-end"`, or `"reset"` (no `type` or `key`) |
 
-`type` is the collection name and `key` is the row key encoded as a string. Change headers may also carry `txid` and `timestamp`, while control headers may carry `offset`. `operation: "upsert"` comes from the upstream `@durable-streams/state` client, not the State protocol text, which lists `insert`, `update` and `delete`.
+`type` is the collection name and `key` is the row key encoded as a string. Change headers may also carry `txid` and `timestamp`, while control headers may carry `offset`. `operation: "upsert"` comes from the upstream `@durable-streams/state` client, not the State protocol text, which lists `insert`, `update`, and `delete`.
 
 Narrow items with `DurableState.isChange`, `DurableState.isUpsert`, or `DurableState.isControl` before accessing `type` or `key`. Typed reads normalize external `"insert"` and `"update"` operations into `"upsert"` ([Events and controls](/docs/reference/core/durable-state#events-and-controls)).
 
@@ -73,7 +73,7 @@ const createIssue = (txid: string, issue: { id: string; projectId: string; title
 | `key`         | The collection's key field on upserts, or the key passed to `remove` |
 | `txid`        | `options.txid` when it is set and the change omits its own `txid`    |
 
-The `txid` option names the transaction that the batch belongs to, such as the offset of the input that a handler read. `changes` writes it verbatim on every change that has no `txid` of its own, so readers can wait for the whole batch with one id. An empty `txid` counts as omitted. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
+The `txid` option names the transaction that the batch belongs to, such as the offset of the input that a handler read. `changes` writes it verbatim on every change that has no `txid` of its own, so readers can wait for the whole batch with one ID. An empty `txid` counts as omitted. Use `DurableState.remove("issue", id)` to delete by key, optionally passing `{ oldValue }` to populate `old_value`. Both `upsert` and `remove` accept `{ headers: { txid, timestamp } }`. TypeScript rejects undeclared collection names and values that do not match the collection schema ([`DurableState`](/docs/reference/core/durable-state)).
 
 ### Control messages
 
@@ -129,7 +129,7 @@ const issues = Effect.gen(function* () {
 
 Typed State reads deliver changes for declared collections plus all State controls in stream order, skipping well-formed changes for unknown collections so writers can add new collections without breaking older readers. A page containing only skipped changes still yields an empty batch with the advanced `offset`.
 
-Malformed messages or rows failing a declared collection schema fail the read with `DecodeFault`. Pass `strict: true` in the State declaration or address options to fail on undeclared collections as well. Note that `strict` applies only to reads through the handle or address options: decoding a single item directly with `Schema.decodeEffect(address.codec)` or `Schema.decodeSync(address.codec)` always rejects undeclared collections.
+Malformed messages or rows failing a declared collection schema fail the read with `DecodeFault`. Pass `strict: true` in the State declaration or address options to fail on undeclared collections as well. `strict` applies only to reads through a handle or address options. Decoding a single item directly with `Schema.decodeEffect(address.codec)` or `Schema.decodeSync(address.codec)` always rejects undeclared collections.
 
 ## Frontier rows
 

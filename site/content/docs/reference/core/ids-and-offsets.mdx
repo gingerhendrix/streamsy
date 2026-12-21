@@ -1,6 +1,6 @@
 ---
 title: Ids and offsets
-description: Reference for the id and offset exports in @streamsy/core. A stream id names a stream, and an offset is a position in it.
+description: Reference for the ID and offset exports in @streamsy/core. A stream ID names a stream, and an offset is a position in it.
 ---
 
 ```ts
@@ -9,7 +9,7 @@ import type { StartOffset } from "@streamsy/core";
 import type { Brand } from "effect";
 ```
 
-A stream id names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, `StreamsyOffset`, `InputOffset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
+A stream ID names a stream, and an offset is a position in a stream. `StreamId`, `Offset`, `StreamsyOffset`, `InputOffset`, and `ProducerId` each export a type and a value with the same name. The type is a branded `string`. The value is an Effect `Schema` that checks a string and brands it. See [Offsets](/docs/streams/declare#offsets).
 
 ## `StreamId`
 
@@ -24,7 +24,7 @@ type StreamId = string & Brand.Brand<"StreamId">;
 same<StreamId, Core.StreamId>(true);
 ```
 
-`StreamId` is the id of a stream, such as `drafts/main`. Results and errors carry it, for example `StreamNotFound.id`. A stream class makes ids for you with `address(params)`. To brand a string yourself, call `StreamId.make`:
+`StreamId` is the ID of a stream, such as `drafts/main`. Results and errors carry it, for example `StreamNotFound.id`. A stream class builds IDs for you with `address(params)`. To brand a string yourself, call `StreamId.make`:
 
 ```ts
 import { StreamId } from "@streamsy/core";
@@ -32,7 +32,7 @@ import { StreamId } from "@streamsy/core";
 const id: StreamId = StreamId.make("drafts/main");
 ```
 
-The `StreamId` schema accepts any string. A stream class applies stricter id rules, which [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists.
+The `StreamId` schema accepts any string. A stream class applies stricter ID rules, which [Templates and addresses](/docs/streams/declare#templates-and-addresses) lists.
 
 ## `Offset`
 
@@ -49,7 +49,7 @@ same<Offset, Core.Offset>(true);
 
 `Offset` is a position in a stream, as any Durable Streams server issues it. The `Offset` schema accepts any non-empty string except the read sentinels `-1` and `now`. `Offset.make` throws for any other value.
 
-Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.offset`. The `offset` read option and `expectedOffset` take one back, and both also take `"-1"`. `"-1"` is the start of the stream on every server, so you never need to know the first offset. Treat an offset as an opaque value: compare offsets of one stream with [`Offset.compare`](#offsetcompare), but do not parse one or build one from parts.
+Every result types its position as an `Offset`, for example `Batch.offset`, `AppendResult.offset`, and `HeadResult.offset`. The `offset` read option and `expectedOffset` take one back, and both also take `"-1"`. `"-1"` is the start of the stream on every server, so you never need to know the first offset. Treat an offset as an opaque value. Compare offsets of one stream with [`Offset.compare`](#offsetcompare), and do not parse one or build one from parts.
 
 To pass a cursor that you stored as a string, decode it with the schema. The decode does not throw:
 
@@ -99,7 +99,7 @@ declare function is(value: unknown): value is Offset;
 same<typeof is, typeof Offset.is>(true);
 ```
 
-`Offset.is` returns `true` for a value that the `Offset` schema accepts: a non-empty string other than `-1` and `now`. It narrows the value to `Offset`.
+`Offset.is` returns `true` for any value that the `Offset` schema accepts (a non-empty string other than `-1` and `now`). It narrows the value to `Offset`.
 
 ## `StreamsyOffset`
 
@@ -114,7 +114,7 @@ type StreamsyOffset = string & Brand.Brand<"Offset"> & Brand.Brand<"StreamsyOffs
 same<StreamsyOffset, Core.StreamsyOffset>(true);
 ```
 
-`StreamsyOffset` is the format that Streamsy storage issues: 16 digits, an underscore, and 16 more digits. It carries both brands, so every `StreamsyOffset` is an `Offset`. Storage records and the HTTP server use it. A client needs it only to check that an offset came from a Streamsy server.
+`StreamsyOffset` is the format that Streamsy storage issues (16 digits, an underscore, and 16 more digits). It carries both brands, so every `StreamsyOffset` is an `Offset`. Storage records and the HTTP server use it. A client needs it only to check that an offset came from a Streamsy server.
 
 ## `StartOffset`
 
@@ -129,7 +129,7 @@ type StartOffset = "-1" | "now" | Offset;
 same<StartOffset, Core.StartOffset>(true);
 ```
 
-`StartOffset` is where a read starts: `-1` for the start of the stream, `now` for its current tail, or an `Offset`. The `offset` option of `read`, `collect`, `fold`, `follow`, and `readNext` takes it. See [Start offset](/docs/streams/read#start-offset).
+`StartOffset` sets where a read starts (`-1` for the start of the stream, `now` for its current tail, or an `Offset`). The `offset` option of `read`, `collect`, `fold`, `follow`, and `readNext` takes it. See [Start offset](/docs/streams/read#start-offset).
 
 ## `InputOffset`
 
@@ -144,7 +144,7 @@ type InputOffset = Offset | "-1";
 same<InputOffset, Core.InputOffset>(true);
 ```
 
-`InputOffset` is the position that a reader has reached in one stream: an `Offset` that a reader returned, or `"-1"` (the protocol's start of stream) before the first read. A projection keeps one for each input, a live View snapshot one for each State input, and a sync replica one for its stream. Check for `"-1"` first, then compare two offsets of one stream with [`Offset.compare`](#offsetcompare). Do not parse them.
+`InputOffset` is the position a reader has reached in one stream, either an `Offset` that a reader returned or `"-1"` (the protocol's start of stream) before the first read. A projection keeps one for each input, a live View snapshot keeps one for each State input, and a sync replica keeps one for its stream. Check for `"-1"` first, then compare two offsets of one stream with [`Offset.compare`](#offsetcompare). Do not parse them.
 
 The `InputOffset` schema decodes a stored string. It accepts `"-1"` and any value that the `Offset` schema accepts.
 
@@ -161,4 +161,4 @@ type ProducerId = string & Brand.Brand<"ProducerId">;
 same<ProducerId, Core.ProducerId>(true);
 ```
 
-`ProducerId` is the branded id of a producer in storage, and the [`StorageShape`](/docs/reference/core/storage#storageshape) contract keys producer state by it. An application does not need it. It sends the plain `producerId` string of [`Producer.Position`](/docs/reference/core/producer#producerposition).
+`ProducerId` is the branded ID of a producer in storage, and the [`StorageShape`](/docs/reference/core/storage#storageshape) contract keys producer state by it. An application does not need it. It sends the plain `producerId` string of [`Producer.Position`](/docs/reference/core/producer#producerposition).

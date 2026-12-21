@@ -41,9 +41,9 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/views`
 
-| Page                                       | Entry point       | Exports                                                                             |
-| ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------- |
-| [`@streamsy/views`](/docs/reference/views) | `@streamsy/views` | `View`, `Relation`, `RoutedView`, `TypedExpression`, faults, and circuit/live types |
+| Page                                       | Entry point       | Exports                                                                                 |
+| ------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------- |
+| [`@streamsy/views`](/docs/reference/views) | `@streamsy/views` | `View`, `Relation`, `RoutedView`, `TypedExpression`, faults, and circuit and live types |
 
 ## `@streamsy/postgres-cdc`
 
@@ -73,17 +73,17 @@ The guides show how to use Streamsy. The reference describes each public export 
 
 ## `@streamsy/cloudflare`
 
-| Page                                                             | Entry point                     | Exports                                                                                                       |
-| ---------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare`          | Worker routing, Durable Object hosts, placement, wakeups, and object links                                    |
-| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare/portable` | Every root export except `StreamsyObject`, without loading `cloudflare:workers`                               |
-| [Cloudflare](/docs/reference/cloudflare#host-author-entry-point) | `@streamsy/cloudflare/host`     | The object runtime for host authors: `acquireObject`, `providedApp`, `withLinks`, `resolvePlacement` and more |
+| Page                                                             | Entry point                     | Exports                                                                                                        |
+| ---------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare`          | Worker routing, Durable Object hosts, placement, wakeups, and object links                                     |
+| [Cloudflare](/docs/reference/cloudflare)                         | `@streamsy/cloudflare/portable` | Every root export except `StreamsyObject`, without loading `cloudflare:workers`                                |
+| [Cloudflare](/docs/reference/cloudflare#host-author-entry-point) | `@streamsy/cloudflare/host`     | The object runtime for host authors: `acquireObject`, `providedApp`, `withLinks`, `resolvePlacement`, and more |
 
 ## `@streamsy/alchemy`
 
-| Page                                          | Entry point                    | Exports                                        |
-| --------------------------------------------- | ------------------------------ | ---------------------------------------------- |
-| [Alchemy](/docs/reference/alchemy/cloudflare) | `@streamsy/alchemy/cloudflare` | Effect routing, object transports and handlers |
+| Page                                          | Entry point                    | Exports                                         |
+| --------------------------------------------- | ------------------------------ | ----------------------------------------------- |
+| [Alchemy](/docs/reference/alchemy/cloudflare) | `@streamsy/alchemy/cloudflare` | Effect routing, object transports, and handlers |
 
 ## `@streamsy/sync`
 
@@ -116,6 +116,6 @@ These calls throw at the call:
 | `@streamsy/cloudflare` | `ObjectLink.make`                                                                                                   | The prefix does not start with `/__`                                                                                                                                    |
 | `@streamsy/cloudflare` | A Durable Object host with `live.websocket` options, when the runtime constructs the object                         | `maxSockets`, `maxPushBytes`, or `maxCatchUpBytes` is not a positive integer, or `maxSockets` is over 32,768                                                            |
 
-Some option checks run inside an `Effect`, so a bad value dies when the `Layer` builds or the runner starts, and the call itself does not throw. These are `pollIntervalMs` of `MemoryStorage`, `readLimit` and `longPollTimeoutMs` of `Protocol.layer`, `repairIntervalMs` of the SQL storage layers, the `PostgresCdc` options, and a second projection with the same `id` on one runner registry. `RemoteStreams.layer` is the exception to the rule: a bad `baseUrl` fails the `Layer` with a `TransportFault` whose `reason` is `"configuration"`.
+Some option checks run inside an `Effect`, so a bad value dies when the `Layer` builds or the runner starts, and the call itself does not throw. These are `pollIntervalMs` of `MemoryStorage`, `readLimit` and `longPollTimeoutMs` of `Protocol.layer`, `repairIntervalMs` of the SQL storage layers, the `PostgresCdc` options, and a second projection with the same `id` on one runner registry. `RemoteStreams.layer` is the exception to the rule. A bad `baseUrl` fails the `Layer` with a `TransportFault` whose `reason` is `"configuration"`.
 
 The lists come from a search of `packages/*/src` for `throw new RangeError`, `PlanCheckFailed`, and `Effect.die(new RangeError`. A call that only passes on a value from one of the listed calls is not listed again.
