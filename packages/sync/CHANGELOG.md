@@ -1,3 +1,96 @@
+## @streamsy/sync@0.21.0
+
+### Upgrade checklist for 0.21
+
+#### Actions to take before and during an upgrade to 0.21
+
+Take these steps in order before you upgrade hosts or run your first `trim` or `compact`.
+
+- **Back up SQL databases before starting 0.21.** The first open upgrades the storage schema automatically, even if you never trim or compact. SQLite (Bun, Node, Deno, and Durable Objects) and Postgres move to version 4, and MySQL moves to version 5. Older Streamsy versions refuse to open the upgraded database with a non-retryable `StorageFault` (`operation: "migration.open"`), so rolling back requires a backup. Stop older processes against the database first. See [SQL storage migrations](https://streamsy.dev/docs/reference/storage/sql-storage#sqlstoragelayer).
+- **Upgrade servers before clients that send `"-1"` for appends or forks.** A server on 0.20 or older answers `Stream-Expected-Offset: -1` and `Stream-Fork-Offset: -1` with 400. Trigger cursors also start and rescan at `"-1"`, which older versions cannot read. See [Conditional writes](https://streamsy.dev/docs/streams/write#conditional-writes) and [Fork](https://streamsy.dev/docs/streams/create#fork).
+- **Update every client before the first trim or compact.** Before you run a `trim` or a `compact` (including a State stream `compact`), update every client that reads the stream so it handles `OffsetGone` and the `stream-earliest-offset` header. A 0.20 client reports HTTP `410` as `StreamGone`, as if the stream were deleted. Update `@streamsy/sync` clients and `StateTable` hosts to 0.21 so they restart from `"-1"` automatically. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Expose `stream-earliest-offset` in browser CORS policies.** If a browser on another origin reads your streams, add `stream-earliest-offset` to `exposedHeaders` before the first trim or compact. Without it, the browser hides the header and even a 0.21 client reports a trimmed stream as deleted. See [Browsers and CORS](https://streamsy.dev/docs/servers/http#browsers-and-cors).
+- **Let triggers pass `through` before compacting their frontier stream.** A trigger keeps no rows and skips `reset`. If a trigger is behind `through` when its frontier stream is compacted, it misses deletes of removed sources and does not schedule the run that clears their outputs. See [Trigger streams](https://streamsy.dev/docs/projections/attach#trigger-streams).
+- **Stay within Durable Object compact limits.** On Cloudflare Durable Objects, compact in steps of about 100,000 messages and keep a stream under about 300,000 live rows. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Let pinned projection units settle on 0.20.1.** A pin saved on 0.20.1 does not keep the slice of an input with no new items. A retry on 0.21 can therefore see `upToDate: false` where the first attempt saw `true`. Stop intake and let each binding finish its pinned unit before you upgrade.
+- **Replace `ZERO_OFFSET` imports with `"-1"`.** `@streamsy/core` no longer exports `ZERO_OFFSET`. Pass `"-1"` (typed as `InputOffset`) for initial reads, first-append expectations, empty forks, and initial cursors. See [IDs and offsets](https://streamsy.dev/docs/reference/core/ids-and-offsets#inputoffset).
+
+### OffsetGone, start offset "-1", and ZERO_OFFSET removal
+
+#### Reads can fail with `OffsetGone`, and `ZERO_OFFSET` is no longer public
+
+`OffsetGone` reports that a stream still exists but no longer has all the messages after the offset you read from. It carries the stream `id`, your `offset`, and `earliest`, the lowest offset that a read can still continue from. Read from `"-1"` to start again with the messages that are left. Retrying at the same offset fails again.
+
+```ts
+const items = orders
+  .read({ offset: saved })
+  .pipe(Stream.catchTag("OffsetGone", () => orders.read({ offset: "-1" })));
+```
+
+A reader gets `OffsetGone` after a [trim](https://streamsy.dev/docs/streams/trim) or a [compact](https://streamsy.dev/docs/streams/compact) (including a State stream `compact`) that removed messages it had not read.
+
+- **HTTP:** The server answers `410` with `Stream-Earliest-Offset` and `cache-control: no-store`. A `410` without `Stream-Earliest-Offset` still means the stream was deleted. `RemoteStreams` maps the two to `OffsetGone` and `StreamGone`. An older client reports both as `StreamGone`.
+- **Projections:** An input that fails with `OffsetGone` stops its binding with `ProjectionFault` and reason `HistoryUnavailable`, unless `onOffsetGone` restarts it. The checkpoint stays.
+- **Sync:** A follower that gets `OffsetGone` starts again from `"-1"` on the same replica. The same trim point twice in a row ends the follower with `SyncStreamFault`.
+- **`StateTable`:** `sync()` and the table runner start again from `"-1"` in one transaction.
+
+**Breaking change:** `ReadError`, `ReadNextError`, `ReadFailure`, `FollowFailure`, and `Sync.StreamFaultReason` now include `OffsetGone`. Add an `OffsetGone` case to each exhaustive match over these types.
+
+**Breaking change:** `@streamsy/core` no longer exports `ZERO_OFFSET`. Use `"-1"` in its place:
+
+| Before                                           | After                                     |
+| ------------------------------------------------ | ----------------------------------------- |
+| `read({ offset: ZERO_OFFSET })`                  | `read({ offset: "-1" })`                  |
+| `append(items, { expectedOffset: ZERO_OFFSET })` | `append(items, { expectedOffset: "-1" })` |
+| `fork(source, { forkOffset: ZERO_OFFSET })`      | `fork(source, { forkOffset: "-1" })`      |
+| A cursor before the first read                   | `"-1"`, with the type `InputOffset`       |
+
+`forkOffset: "-1"` is new and creates an empty child. Over HTTP, send `Stream-Fork-Offset: -1`. A repeated create matches with either spelling. Upgrade servers before clients that send `"-1"`, because a 0.20 or older server answers 400.
+
+To check that a stream is empty, read one page from `"-1"`. When comparing against a tail, use the `offset` that `head` or `create` returned. A saved zero offset still works.
+
+See [Read errors](https://streamsy.dev/docs/streams/read#errors) and [Fork](https://streamsy.dev/docs/streams/create#fork).
+
+#### `"-1"` is the start of a stream for appends and trigger cursors
+
+Pass `expectedOffset: "-1"` to append only when nothing was ever appended to the stream. Over HTTP, send `Stream-Expected-Offset: -1`.
+
+```ts
+yield * orders.append([{ type: "opened" }], { expectedOffset: "-1" });
+```
+
+If the stream already has an append, the call fails with `OffsetMismatch` and writes nothing. A saved zero offset still works as `expectedOffset`. `"now"` is not a valid `expectedOffset`. Over HTTP it answers 400, and an untyped `Writer.append` call fails with `InvalidAppendRequest`.
+
+A projection trigger starts at `"-1"` before its first read, and `registry.rescan` resets its cursor to `"-1"`. A cursor saved as the zero offset by an older version still works, so upgrading requires no data change. An older version cannot read a saved `"-1"`, so rolling back after a rescan fails that trigger until you upgrade again.
+
+**Breaking change:** `OffsetMismatch.expected` and `AppendOptions.expectedOffset` are now `InputOffset` (`Offset | "-1"`). Update code that reads `OffsetMismatch.expected` as an `Offset` to handle `"-1"`.
+
+Upgrade servers before clients that send `expectedOffset: "-1"` over `RemoteStreams`. A server on 0.20 or older answers 400.
+
+See [Conditional writes](https://streamsy.dev/docs/streams/write#conditional-writes).
+
+### Sync drops optimistic writes on reset or snapshot
+
+#### Optimistic writes drop when a stream is reset or gets a snapshot
+
+**Breaking change:** A pending optimistic write no longer stays visible across a `reset` or a completed snapshot. When a State stream delivers either one, the engine drops the optimistic writes of every pending mutation that read or wrote that stream, including its writes on other streams.
+
+`mutate` then depends only on the server's answer. It succeeds at once if the server already accepted the write, instead of waiting for a confirmation that the snapshot replaced and failing with `MutationUnconfirmed`. A mutation that is still in flight waits for its answer, then succeeds or fails with it.
+
+No code changes are required. If the new rows do not hold the write yet, its row disappears until the write arrives as an ordinary change.
+
+See [Snapshots and resets](https://streamsy.dev/docs/sync/engine#snapshots-and-resets).
+
+### Optional `error` on `Sync.mutation` and exported Sync types
+
+#### Optional `error` on `Sync.mutation` and public type names
+
+- **`Sync.mutation` makes `error` optional:** Mutations that the server never refuses no longer need to pass `error`. It defaults to `Schema.Never`, matching its type parameter.
+- **New public type names:** `Sync.StreamFaultReason` names the type and schema of `SyncStreamFault.reason`, and `Sync.EngineService` names the service interface of `Sync.Engine` (`Sync.Engine["Service"]`).
+- **Doc comments:** `Sync.EntryHandle`, `Options.linger`, and `Options.retry.follow` now include doc comments.
+
+See [Sync reference](https://streamsy.dev/docs/reference/sync).
+
 ## @streamsy/sync@0.20.1
 
 ### Keep optimistic rows and `pending` when a mutation reads another stream
