@@ -762,8 +762,8 @@ for (const constrained of [false, true])
             expect(yield* refusal(stream.wire.read(id, { offset: offsetAt(1) }))).toBe(
               "OffsetGone",
             );
-            // `reset`, `snapshot-start`, row 3, `snapshot-end` and message 4.
-            expect((yield* stream.wire.read(id)).messages).toHaveLength(5);
+            // `snapshot-start`, row 3, `snapshot-end` and message 4.
+            expect((yield* stream.wire.read(id)).messages).toHaveLength(4);
           }),
       );
     },

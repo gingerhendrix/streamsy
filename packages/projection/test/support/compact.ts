@@ -157,7 +157,7 @@ export const readersConverge = Effect.fn("Test.readersConverge")(function* (seed
       );
 
     // A reader below the trim point of a compact gets `OffsetGone`, and reads from "-1" again.
-    // The `reset` at the start of the snapshot clears its rows.
+    // It keeps its rows, and the `snapshot-end` drops the ones that the snapshot does not hold.
     const follow = (model: Model, pages: number) =>
       pagesOf(model, pages).pipe(
         Effect.catchTag("OffsetGone", () =>
@@ -340,15 +340,11 @@ export const copiesBytes = Effect.gen(function* () {
   const live = Array.filter(before.slice(messages.length / 2, -1), (_, index) => index !== 1);
   check("removed", yield* stream.compact({ through: offset }), { removed: before.length });
   const after = yield* storage.messages(id, {});
-  check("copied bytes", Array.map(after.slice(2, -1), hex), Array.map(live, hex));
+  check("copied bytes", Array.map(after.slice(1, -1), hex), Array.map(live, hex));
   check(
     "controls",
-    Array.map([after[0]!, after[1]!, after.at(-1)!], ({ data }) => text.decode(data)),
-    [
-      `{"headers":{"control":"reset"}}`,
-      `{"headers":{"control":"snapshot-start"}}`,
-      `{"headers":{"control":"snapshot-end"}}`,
-    ],
+    Array.map([after[0]!, after.at(-1)!], ({ data }) => text.decode(data)),
+    [`{"headers":{"control":"snapshot-start"}}`, `{"headers":{"control":"snapshot-end"}}`],
   );
   check("live rows", live.length, KEYS.length * 2 - 1);
 
@@ -382,7 +378,7 @@ export const snapshotAfterThrough = Effect.gen(function* () {
   const model = new Model();
   model.apply(items, offset);
   check("rows", model.rows(), ["issue/kept=2"]);
-  check("compact above it", yield* stream.compact({ through: last }), { removed: 8 });
+  check("compact above it", yield* stream.compact({ through: last }), { removed: 7 });
 });
 
 /**
@@ -473,8 +469,8 @@ export const compactRaces = Effect.gen(function* () {
     yield* compactWith(below.id, below.offsets[3]!, () =>
       below.stream.compact({ through: below.offsets[1]! }),
     ),
-    // The second attempt removes the five messages of the first head and two more.
-    { outcome: 7, attempts: 2 },
+    // The second attempt removes the four messages of the first head and two more.
+    { outcome: 6, attempts: 2 },
   );
   check("rows after the compact below", yield* below.rows, rowsOf(4));
 
@@ -541,8 +537,9 @@ export const compactRaces = Effect.gen(function* () {
 });
 
 /**
- * A runner that is behind a `reset` takes several units to pass it. Other code can read the table
- * between them, and must not see it without the rows that the `reset` cleared.
+ * A runner that is behind a compact or a `reset` takes several units to pass it. Other code can
+ * read the table between them, and must not see it without the rows that the restart or the
+ * `reset` cleared.
  */
 export const tableStaysWhole = Effect.gen(function* () {
   const workspaces = yield* Workspace;

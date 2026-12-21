@@ -121,14 +121,16 @@ const makePlan = Effect.fn("Protocol.compact.plan")(function* (
   return plan;
 });
 
-const control = (name: "reset" | "snapshot-start" | "snapshot-end"): HeadMessage =>
+const control = (name: "snapshot-start" | "snapshot-end"): HeadMessage =>
   HeadMessages.Write({
     data: new TextEncoder().encode(JSON.stringify({ headers: { control: name } })),
   });
 
-/** The stored snapshot. `reset` also clears a reader that stopped inside an older snapshot. */
+/**
+ * The stored snapshot. A reader that kept rows from before it drops the rest at `snapshot-end`. It
+ * holds no `reset`, because a new `@durable-streams/state` client fails on one.
+ */
 const snapshotOf = ({ live }: Plan): ReadonlyArray<HeadMessage> => [
-  control("reset"),
   control("snapshot-start"),
   ...Array.map([...live.values()], ({ offset }) => HeadMessages.Copy({ offset })),
   control("snapshot-end"),
