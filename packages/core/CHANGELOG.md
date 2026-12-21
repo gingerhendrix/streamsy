@@ -1,3 +1,166 @@
+## @streamsy/core@0.21.0
+
+### Upgrade checklist for 0.21
+
+#### Actions to take before and during an upgrade to 0.21
+
+Take these steps in order before you upgrade hosts or run your first `trim` or `compact`.
+
+- **Back up SQL databases before starting 0.21.** The first open upgrades the storage schema automatically, even if you never trim or compact. SQLite (Bun, Node, Deno, and Durable Objects) and Postgres move to version 4, and MySQL moves to version 5. Older Streamsy versions refuse to open the upgraded database with a non-retryable `StorageFault` (`operation: "migration.open"`), so rolling back requires a backup. Stop older processes against the database first. See [SQL storage migrations](https://streamsy.dev/docs/reference/storage/sql-storage#sqlstoragelayer).
+- **Upgrade servers before clients that send `"-1"` for appends or forks.** A server on 0.20 or older answers `Stream-Expected-Offset: -1` and `Stream-Fork-Offset: -1` with 400. Trigger cursors also start and rescan at `"-1"`, which older versions cannot read. See [Conditional writes](https://streamsy.dev/docs/streams/write#conditional-writes) and [Fork](https://streamsy.dev/docs/streams/create#fork).
+- **Update every client before the first trim or compact.** Before you run a `trim` or a `compact` (including a State stream `compact`), update every client that reads the stream so it handles `OffsetGone` and the `stream-earliest-offset` header. A 0.20 client reports HTTP `410` as `StreamGone`, as if the stream were deleted. Update `@streamsy/sync` clients and `StateTable` hosts to 0.21 so they restart from `"-1"` automatically. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Expose `stream-earliest-offset` in browser CORS policies.** If a browser on another origin reads your streams, add `stream-earliest-offset` to `exposedHeaders` before the first trim or compact. Without it, the browser hides the header and even a 0.21 client reports a trimmed stream as deleted. See [Browsers and CORS](https://streamsy.dev/docs/servers/http#browsers-and-cors).
+- **Let triggers pass `through` before compacting their frontier stream.** A trigger keeps no rows and skips `reset`. If a trigger is behind `through` when its frontier stream is compacted, it misses deletes of removed sources and does not schedule the run that clears their outputs. See [Trigger streams](https://streamsy.dev/docs/projections/attach#trigger-streams).
+- **Stay within Durable Object compact limits.** On Cloudflare Durable Objects, compact in steps of about 100,000 messages and keep a stream under about 300,000 live rows. See [Before the first compact in production](https://streamsy.dev/docs/streams/compact#before-the-first-compact-in-production).
+- **Let pinned projection units settle on 0.20.1.** A pin saved on 0.20.1 does not keep the slice of an input with no new items. A retry on 0.21 can therefore see `upToDate: false` where the first attempt saw `true`. Stop intake and let each binding finish its pinned unit before you upgrade.
+- **Replace `ZERO_OFFSET` imports with `"-1"`.** `@streamsy/core` no longer exports `ZERO_OFFSET`. Pass `"-1"` (typed as `InputOffset`) for initial reads, first-append expectations, empty forks, and initial cursors. See [IDs and offsets](https://streamsy.dev/docs/reference/core/ids-and-offsets#inputoffset).
+
+### OffsetGone, start offset "-1", and ZERO_OFFSET removal
+
+#### Reads can fail with `OffsetGone`, and `ZERO_OFFSET` is no longer public
+
+`OffsetGone` reports that a stream still exists but no longer has all the messages after the offset you read from. It carries the stream `id`, your `offset`, and `earliest`, the lowest offset that a read can still continue from. Read from `"-1"` to start again with the messages that are left. Retrying at the same offset fails again.
+
+```ts
+const items = orders
+  .read({ offset: saved })
+  .pipe(Stream.catchTag("OffsetGone", () => orders.read({ offset: "-1" })));
+```
+
+A reader gets `OffsetGone` after a [trim](https://streamsy.dev/docs/streams/trim) or a [compact](https://streamsy.dev/docs/streams/compact) (including a State stream `compact`) that removed messages it had not read.
+
+- **HTTP:** The server answers `410` with `Stream-Earliest-Offset` and `cache-control: no-store`. A `410` without `Stream-Earliest-Offset` still means the stream was deleted. `RemoteStreams` maps the two to `OffsetGone` and `StreamGone`. An older client reports both as `StreamGone`.
+- **Projections:** An input that fails with `OffsetGone` stops its binding with `ProjectionFault` and reason `HistoryUnavailable`, unless `onOffsetGone` restarts it. The checkpoint stays.
+- **Sync:** A follower that gets `OffsetGone` starts again from `"-1"` on the same replica. The same trim point twice in a row ends the follower with `SyncStreamFault`.
+- **`StateTable`:** `sync()` and the table runner start again from `"-1"` in one transaction.
+
+**Breaking change:** `ReadError`, `ReadNextError`, `ReadFailure`, `FollowFailure`, and `Sync.StreamFaultReason` now include `OffsetGone`. Add an `OffsetGone` case to each exhaustive match over these types.
+
+**Breaking change:** `@streamsy/core` no longer exports `ZERO_OFFSET`. Use `"-1"` in its place:
+
+| Before                                           | After                                     |
+| ------------------------------------------------ | ----------------------------------------- |
+| `read({ offset: ZERO_OFFSET })`                  | `read({ offset: "-1" })`                  |
+| `append(items, { expectedOffset: ZERO_OFFSET })` | `append(items, { expectedOffset: "-1" })` |
+| `fork(source, { forkOffset: ZERO_OFFSET })`      | `fork(source, { forkOffset: "-1" })`      |
+| A cursor before the first read                   | `"-1"`, with the type `InputOffset`       |
+
+`forkOffset: "-1"` is new and creates an empty child. Over HTTP, send `Stream-Fork-Offset: -1`. A repeated create matches with either spelling. Upgrade servers before clients that send `"-1"`, because a 0.20 or older server answers 400.
+
+To check that a stream is empty, read one page from `"-1"`. When comparing against a tail, use the `offset` that `head` or `create` returned. A saved zero offset still works.
+
+See [Read errors](https://streamsy.dev/docs/streams/read#errors) and [Fork](https://streamsy.dev/docs/streams/create#fork).
+
+#### `"-1"` is the start of a stream for appends and trigger cursors
+
+Pass `expectedOffset: "-1"` to append only when nothing was ever appended to the stream. Over HTTP, send `Stream-Expected-Offset: -1`.
+
+```ts
+yield * orders.append([{ type: "opened" }], { expectedOffset: "-1" });
+```
+
+If the stream already has an append, the call fails with `OffsetMismatch` and writes nothing. A saved zero offset still works as `expectedOffset`. `"now"` is not a valid `expectedOffset`. Over HTTP it answers 400, and an untyped `Writer.append` call fails with `InvalidAppendRequest`.
+
+A projection trigger starts at `"-1"` before its first read, and `registry.rescan` resets its cursor to `"-1"`. A cursor saved as the zero offset by an older version still works, so upgrading requires no data change. An older version cannot read a saved `"-1"`, so rolling back after a rescan fails that trigger until you upgrade again.
+
+**Breaking change:** `OffsetMismatch.expected` and `AppendOptions.expectedOffset` are now `InputOffset` (`Offset | "-1"`). Update code that reads `OffsetMismatch.expected` as an `Offset` to handle `"-1"`.
+
+Upgrade servers before clients that send `expectedOffset: "-1"` over `RemoteStreams`. A server on 0.20 or older answers 400.
+
+See [Conditional writes](https://streamsy.dev/docs/streams/write#conditional-writes).
+
+### Trim and compact streams
+
+#### Compact a Durable State stream
+
+The handle of a `Streamsy.state` declaration gains `compact({ through })`. It removes the messages at or before `through` and stores a snapshot of the live rows at that offset in their place. A State stream then no longer needs to keep every historical change forever.
+
+```ts
+const { offset } = yield * workspace.head();
+const { removed } = yield * workspace.compact({ through: offset });
+```
+
+A compact sets the stream's trim point, just as a trim does. A reader behind `through` receives `OffsetGone`, and a read from `"-1"` receives the snapshot followed by newer messages, yielding the same rows as the full history. Readers at or past `through` see no disruption. A `StateTable`, its runner, and a `@streamsy/sync` replica restart from `"-1"` automatically. A projection input stops with `HistoryUnavailable` unless `onOffsetGone` restarts it.
+
+Appends can continue during a compact. A repeated call covering the same offset removes nothing (`removed: 0`). `compact` works on every storage host. It fails with the new error `InvalidTrimRequest` when `through` is not a message offset, when a snapshot is open at `through`, or when the stream is a fork or has forks. Forking a compacted stream fails with `CreateConflict`. Over `RemoteStreams`, `compact` fails with `NotSupported`, so call it in the process that owns the storage.
+
+Keep these rules in mind before running your first compact in production (see [Compact](https://streamsy.dev/docs/streams/compact)):
+
+- Update every client to a 0.21 version that handles `OffsetGone` first, and expose `stream-earliest-offset` in browser CORS policies.
+- Let every trigger reading a frontier stream pass `through` before compacting that stream.
+- A `txid` survives only for the last write of each live row.
+- A handler that counts changes, was behind `through`, and restarts sees the snapshot rows as new upserts.
+- A SQLite file shrinks only after a `VACUUM`. On Postgres, run `ANALYZE` after a large import and before the first compact. On Durable Objects, compact in steps of about 100,000 messages and keep streams under about 300,000 live rows.
+
+#### Trim or custom-compact JSON, byte, and custom streams
+
+Non-State stream handles (JSON, byte, and `Streamsy.custom`) gain two methods to remove old messages. `trim({ through })` removes all messages at or before `through`, and `compact({ through, replace })` stores the messages returned by `replace` in their place.
+
+```ts
+yield * weather.trim({ through });
+
+// Keep only finished job messages.
+yield * jobs.compact({ through, replace: Stream.filter(({ item }) => item.kind === "finished") });
+```
+
+`replace` receives each old message as a `Streamsy.Stored` value carrying `item` and `offset`. Returning that `Streamsy.Stored` value copies the message byte for byte in storage, while returning `{ item }` writes a new message. `replace` can run more than once if another trim or compact commits first, so it must have no side effects. Streamsy does not define message age, so your application chooses `through`. [Trim](https://streamsy.dev/docs/streams/trim) shows a fold that tracks daily cutoffs from timestamps in messages.
+
+A reader behind the cut receives `OffsetGone` and starts again from `"-1"`. A stream that is a fork or has forks cannot be trimmed, and a trimmed stream cannot be forked. Over `RemoteStreams`, both `trim` and `compact` fail with `NotSupported`, so call them in the process that owns the storage.
+
+#### Reader, projection, `StateTable`, and transport behavior
+
+- **Projections:** Set `onOffsetGone: { weather: "restart" }` on a declaration to read that input from `"-1"` again after a trim or compact. The slice then has `from: "-1"`, and saved fold state stays. The default (`"fail"`) stops the binding with `HistoryUnavailable`. See [Inputs behind a trim](https://streamsy.dev/docs/projections/run#inputs-behind-a-trim).
+- **Pinned retries:** Let pinned projection units settle before you trim or compact their input. A retry of a pinned unit whose messages a trim or compact removed can fail with `RangeUnreproducible`.
+- **`StateTable` snapshots:** A `StateTable` runner unit that reads a `reset` (from a compact or appended by your application) now applies the rest of the stream in the same transaction, matching `table.sync()`. Readers move from the old rows to the current rows in one step and never see partial snapshot rows. That transaction takes longer when many messages follow the `reset`, and `table.offset()` can move ahead of the runner's checkpoint until the runner reads the same messages.
+- **Remote triggers:** A remote trigger whose trigger stream was trimmed logs a warning and reads from `"-1"` instead of stopping.
+- **HTTP caching:** Catch-up reads from the start now return `cache-control: private, no-cache` (or `public, no-cache`) instead of `max-age=60`, so caches revalidate with `etag`. The `etag` of a read from the start changes with each trim or compact, so a cache that revalidates after one gets the new page. Other pages keep their cache lifetimes and their `etag`.
+- **WebSockets:** A live socket behind a trim or compact closes with `4100`, and the client gets `OffsetGone` on its follow-up HTTP read.
+
+#### Protocol and storage adapter changes
+
+**Breaking change:** This affects only code that implements the protocol or a storage adapter directly.
+
+- A custom `Writer` must add `compact`, `trim`, and `replace`. Each can fail with `NotSupported`.
+- A custom `StorageShape` must store the optional `horizon` field on stream records and handle the new `ReplacePrefix` operation in `mutate` (checking `expectedCreatedAt` and `expectedHorizon`, and setting `horizon` to the trim point of `through`). Add the new cases to exhaustive matches on `Operation`, `OperationResult`, and `MutationRejected.reason`.
+
+See [Replace a prefix](https://streamsy.dev/docs/storage/adapter#replace-a-prefix).
+
+### Observe streams without renewing sliding TTL
+
+#### Reads can opt out of sliding TTL renewal with `touch: false`
+
+`ReadOptions` and `ReadNextOptions` accept `touch?: boolean` (default `true`). Passing `touch: false` observes a stream created with `ttlSeconds` without extending `expiresAt` or committing a renewal. Existing reads without `touch` behave as before.
+
+```ts
+const page = reader.read(id, { offset, touch: false });
+const next = reader.readNext(id, { offset, cursor, touch: false });
+```
+
+#### HTTP `Stream-Touch: false` header
+
+A `GET` request carrying `Stream-Touch: false` reads a stream without renewing its sliding TTL across catch-up reads, long polls, and SSE. Any other value, or no header, keeps the protocol's renewal. `Http.routes` lists `Stream-Touch` in its `OPTIONS` preflight `access-control-allow-headers` so browser readers can send it.
+
+`RemoteStreams` sends `Stream-Touch: false` whenever a `read` or `readNext` passes `touch: false`. A server that ignores the header still renews the TTL, so sending it is safe against older servers. Live reads over `live: "websocket"` do not carry the header.
+
+See [`Stream-Touch`](https://streamsy.dev/docs/reference/http/protocol#stream-touch).
+
+#### Projection reads observe sliding-TTL inputs
+
+All projection input reads now pass `touch: false`, including `Projection.attach`, `ProjectionWakeup.attach`, `Projection.follow`, `Projection.run`, `pass`, `current`, catch-up checks, `StateTable`, triggers, and `View.circuit` projections.
+
+Before, each projection read renewed a sliding-TTL input, and that renewal commit woke the attached binding again in a loop. Now a binding runs once per write and goes idle. Because projections observe their inputs without keeping them alive, an input read only by projections expires when its TTL runs out. A client must read it with renewal or append to it to keep it alive. Over HTTP, projection reads send `Stream-Touch: false` (an older server ignores the header and still renews the TTL). No code changes are needed.
+
+See [Attach a projection](https://streamsy.dev/docs/projections/attach).
+
+### Protocol and projection spans start with their attributes
+
+#### Spans carry their attributes from creation
+
+- **Protocol spans:** `Protocol.create`, `Protocol.append`, `Protocol.head`, `Protocol.read`, `Protocol.readNext`, and `Protocol.expireIfNeeded` now set `streamsy.stream.id` when the span starts. Before, the first step inside the operation added it, so an operation interrupted early ended without `streamsy.stream.id`.
+- **Projection pass spans:** `Projection.pass` now sets `streamsy.projection.inputs`, `streamsy.projection.generation`, and (for bindings with params) `streamsy.projection.params` when the span starts. Before, a pass interrupted before its first step ended with only `streamsy.projection.id`.
+
+Span names and span counts are unchanged.
+
 ## @streamsy/core@0.20.0
 
 ### Placements, object links and circuits keep their declarations readable
