@@ -181,7 +181,11 @@ const current = Effect.gen(function* () {
 
 `sync` reads the table head (treating a missing head as `"-1"`), checks the stream tail (clearing all rows and restarting from `"-1"` if the head is past the tail after a recreate), and applies every unread message up to the tail. When a [trim or compact](/docs/streams/compact#what-readers-see) removes messages that the table has not applied, the read fails with `OffsetGone`, and `sync` clears the rows and starts again from `"-1"` in the same transaction. The table runner does the same.
 
-When a runner unit encounters a `reset` (from a compact or appended by your application), it applies the rest of the stream in the same transaction so readers move from the old rows to the current rows in one step and never see partial snapshot rows. That transaction takes longer when many messages follow the `reset`, and `table.offset()` can be ahead of the runner's checkpoint until the runner reads those messages. Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
+When a runner unit encounters a `reset`, such as one appended by your application, it applies the rest of the stream in the same transaction so readers move from the old rows to the current rows in one step and never see partial snapshot rows. That transaction takes longer when many messages follow the `reset`, and `table.offset()` can be ahead of the runner's checkpoint until the runner reads those messages.
+
+A [compact](/docs/streams/compact) stores no `reset`. The runner of a new table therefore commits a compacted stream page by page, and other code can read a part of the rows until the runner catches up. To fill a new table in one transaction, call `sync` before you start the runner.
+
+Because `sync` updates only the table head and never touches the projection checkpoint, it runs safely alongside an attached table runner.
 
 `sync` fails only with `ProjectionFault`, with one of these reasons:
 

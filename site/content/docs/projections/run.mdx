@@ -215,7 +215,9 @@ Use `"restart"` when the messages that are left are enough, such as for the late
 - **No messages left:** The restart is still one unit, with an empty slice. An entry handler gets no entries.
 - **Other inputs:** They continue from their own positions.
 
-An input on a State stream keeps the default `"fail"` too. Set `"restart"` for a handler that keeps rows. The slice from `"-1"` starts with the `reset` of the stored snapshot. A [`StateTable`](/docs/projections/state-table-operations) and its runner start again by themselves. `Projection.frontier` and `View.circuit` have no `onOffsetGone`, and stop. An input name that the declaration does not have, or another value, throws a `RangeError` at declaration time.
+An input on a State stream keeps the default `"fail"` too. Set `"restart"` for a handler that keeps rows only when the handler applies `snapshot-start` and `snapshot-end`. The slice from `"-1"` starts with the snapshot that the [compact](/docs/streams/compact#what-readers-see) stored, and no `reset` comes before it to clear the old rows. At `snapshot-end`, drop each row that has no upsert since `snapshot-start`. Otherwise the rows that were deleted before the compact stay. A snapshot can span several units, so save which rows it has named with the rest of your state.
+
+A [`StateTable`](/docs/projections/state-table-operations) and its runner start again by themselves. `Projection.frontier` and `View.circuit` have no `onOffsetGone`, and stop. An input name that the declaration does not have, or another value, throws a `RangeError` at declaration time.
 
 ## Next steps
 
