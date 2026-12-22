@@ -84,7 +84,8 @@ it.live("a remote compact is NotSupported, and a fork of a compacted stream conf
       const reader = yield* StreamsReader;
       const read = yield* reader.read(id, { offset: "-1" });
       expect(read.nextOffset).toBe(offset);
-      expect(read.messages).toHaveLength(4);
+      // `snapshot-start`, the row and `snapshot-end`.
+      expect(read.messages).toHaveLength(3);
 
       // A State compact sets the trim point like a trim (`REF-sg4su2`).
       const gone = yield* Effect.flip(reader.read(id, { offset: below }));

@@ -292,8 +292,9 @@ const applySlice = <R>(
 
       yield* store.saveHead(address.id, { ...head, applied_offset: slice.nextOffset });
 
-      // A compact puts a `reset` before its snapshot. Other code can read the table between two
-      // units, so the unit that clears the rows also applies the rest of the stream.
+      // An application can append a `reset`, and a compact in 0.21.0 stored one. Other code can
+      // read the table between two units, so the unit that clears the rows also applies the rest
+      // of the stream.
       if (reset && !slice.upToDate) yield* synchronize(address);
     } else yield* synchronize(address);
   }).pipe(

@@ -3,7 +3,15 @@
  * promise in place of `expect`, because it also runs inside workerd.
  */
 import { Array, Context, Effect, Layer, Order, Schema, Stream } from "effect";
-import { DurableState, type Offset, StreamId, Streamsy, StorageOwner } from "@streamsy/core";
+import {
+  DurableState,
+  HeadMessages,
+  type Offset,
+  StreamId,
+  StreamsyOffset,
+  Streamsy,
+  StorageOwner,
+} from "@streamsy/core";
 import { Protocol, type StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { decorateOwner, ownerParts } from "@streamsy/core/internal";
 import { type CheckpointStore, Projection, StateTable } from "@streamsy/projection";
@@ -157,7 +165,7 @@ export const readersConverge = Effect.fn("Test.readersConverge")(function* (seed
       );
 
     // A reader below the trim point of a compact gets `OffsetGone`, and reads from "-1" again.
-    // The `reset` at the start of the snapshot clears its rows.
+    // It keeps its rows, and the `snapshot-end` drops the ones that the snapshot does not hold.
     const follow = (model: Model, pages: number) =>
       pagesOf(model, pages).pipe(
         Effect.catchTag("OffsetGone", () =>
@@ -340,15 +348,11 @@ export const copiesBytes = Effect.gen(function* () {
   const live = Array.filter(before.slice(messages.length / 2, -1), (_, index) => index !== 1);
   check("removed", yield* stream.compact({ through: offset }), { removed: before.length });
   const after = yield* storage.messages(id, {});
-  check("copied bytes", Array.map(after.slice(2, -1), hex), Array.map(live, hex));
+  check("copied bytes", Array.map(after.slice(1, -1), hex), Array.map(live, hex));
   check(
     "controls",
-    Array.map([after[0]!, after[1]!, after.at(-1)!], ({ data }) => text.decode(data)),
-    [
-      `{"headers":{"control":"reset"}}`,
-      `{"headers":{"control":"snapshot-start"}}`,
-      `{"headers":{"control":"snapshot-end"}}`,
-    ],
+    Array.map([after[0]!, after.at(-1)!], ({ data }) => text.decode(data)),
+    [`{"headers":{"control":"snapshot-start"}}`, `{"headers":{"control":"snapshot-end"}}`],
   );
   check("live rows", live.length, KEYS.length * 2 - 1);
 
@@ -382,7 +386,7 @@ export const snapshotAfterThrough = Effect.gen(function* () {
   const model = new Model();
   model.apply(items, offset);
   check("rows", model.rows(), ["issue/kept=2"]);
-  check("compact above it", yield* stream.compact({ through: last }), { removed: 8 });
+  check("compact above it", yield* stream.compact({ through: last }), { removed: 7 });
 });
 
 /**
@@ -473,8 +477,8 @@ export const compactRaces = Effect.gen(function* () {
     yield* compactWith(below.id, below.offsets[3]!, () =>
       below.stream.compact({ through: below.offsets[1]! }),
     ),
-    // The second attempt removes the five messages of the first head and two more.
-    { outcome: 7, attempts: 2 },
+    // The second attempt removes the four messages of the first head and two more.
+    { outcome: 6, attempts: 2 },
   );
   check("rows after the compact below", yield* below.rows, rowsOf(4));
 
@@ -541,8 +545,9 @@ export const compactRaces = Effect.gen(function* () {
 });
 
 /**
- * A runner that is behind a `reset` takes several units to pass it. Other code can read the table
- * between them, and must not see it without the rows that the `reset` cleared.
+ * A runner that is behind a compact or a `reset` takes several units to pass it. Other code can
+ * read the table between them, and must not see it without the rows that the restart or the
+ * `reset` cleared.
  */
 export const tableStaysWhole = Effect.gen(function* () {
   const workspaces = yield* Workspace;
@@ -600,6 +605,130 @@ export const tableStaysWhole = Effect.gen(function* () {
   }
 });
 
+const writeControl = (name: "reset" | "snapshot-start" | "snapshot-end") =>
+  HeadMessages.Write({
+    data: new TextEncoder().encode(JSON.stringify({ headers: { control: name } })),
+  });
+
+/** Write the snapshot that a compact in 0.21.0 stored: `reset`, and then the snapshot of today. */
+const compactAs0210 = (
+  stream: { readonly wire: StreamsWriter["Service"] },
+  id: StreamId,
+  through: Offset,
+  live: ReadonlyArray<Offset>,
+) =>
+  stream.wire.replace(id, {
+    through,
+    replace: () =>
+      Stream.make(
+        writeControl("reset"),
+        writeControl("snapshot-start"),
+        ...Array.map(live, (offset) => HeadMessages.Copy({ offset: StreamsyOffset.make(offset) })),
+        writeControl("snapshot-end"),
+      ),
+  });
+
+/**
+ * A stream that 0.21.0 compacted holds a `reset` before its snapshot. Every reader still ends
+ * with the right rows, and the next compact stores a snapshot without the `reset`.
+ */
+export const storedReset = Effect.gen(function* () {
+  const params = { id: "stored-reset" };
+  const stream = (yield* Workspace).at(params);
+  const address = Workspace.address(params);
+  const owner = yield* StorageOwner;
+  const { storage } = ownerParts(owner);
+  const behind = WorkspaceTable.at(params);
+
+  const write = (entry: Entry) =>
+    Effect.map(stream.append(DurableState.changes(address, [entry])), ({ offset }) => offset);
+
+  const put = (id: string, count: number) => write(DurableState.upsert("issue", { id, count }));
+
+  /** The controls of the stored messages, in order. */
+  const controls = Effect.gen(function* () {
+    const messages = yield* storage.messages(address.id, {});
+
+    const events = yield* Effect.forEach(messages, ({ data }) =>
+      Schema.decodeEffect(address.codec)(text.decode(data)),
+    );
+
+    return Array.map(
+      Array.filter(events, DurableState.isControl),
+      ({ headers }) => headers.control,
+    );
+  });
+
+  /** Read on, or from "-1" when the messages after the offset are gone. */
+  const readOn = (model: Model) => {
+    const pages = Effect.suspend(() =>
+      stream.read({ offset: model.offset }).pipe(
+        Stream.runForEach((batch) =>
+          Effect.sync(() => {
+            model.apply(batch.items, batch.offset);
+          }),
+        ),
+      ),
+    );
+
+    return pages.pipe(
+      Effect.catchTag("OffsetGone", () => {
+        model.offset = "-1";
+
+        return pages;
+      }),
+    );
+  };
+
+  const tableRows = Effect.map(behind.list("issue"), ({ rows }) =>
+    Array.map(rows, ({ key, value }) => `issue/${key}=${value.count}`),
+  );
+
+  yield* stream.create();
+  yield* put("changed", 1);
+  yield* put("deleted", 1);
+  const reader = new Model();
+  yield* readOn(reader);
+  yield* Projection.run(behind);
+
+  yield* write(DurableState.remove("issue", "deleted"));
+  const changed = yield* put("changed", 2);
+  const kept = yield* put("kept", 1);
+  check("0.21.0 compact", yield* compactAs0210(stream, address.id, kept, [changed, kept]), {
+    removed: 5,
+  });
+  check("0.21.0 controls", yield* controls, ["reset", "snapshot-start", "snapshot-end"]);
+  yield* put("after", 1);
+
+  const expected = ["issue/after=1", "issue/changed=2", "issue/kept=1"];
+  const fresh = new Model();
+  yield* readOn(fresh);
+  check("fresh reader of a stored reset", fresh.rows(), expected);
+  yield* readOn(reader);
+  check("reader behind a stored reset", reader.rows(), expected);
+  yield* Projection.run(behind);
+  check("table behind a stored reset", yield* tableRows, expected);
+
+  // A new table reads the `reset` in its first unit, which then applies the whole stream.
+  yield* owner.withTransaction(StateTable.clear(behind));
+  yield* Projection.forget(behind);
+  yield* Projection.run(behind, { limit: 1 });
+  check("new table on a stored reset", yield* tableRows, expected);
+
+  const last = yield* write(DurableState.remove("issue", "kept"));
+  check("compact again", yield* stream.compact({ through: last }), { removed: 7 });
+  check("controls of the new snapshot", yield* controls, ["snapshot-start", "snapshot-end"]);
+
+  const rows = ["issue/after=1", "issue/changed=2"];
+  const later = new Model();
+  yield* readOn(later);
+  check("fresh reader after both compacts", later.rows(), rows);
+  yield* readOn(reader);
+  check("reader behind the second compact", reader.rows(), rows);
+  yield* Projection.run(behind);
+  check("table behind the second compact", yield* tableRows, rows);
+});
+
 /** Every promise in this file, with the counts of the random part. */
 export const compactScenario = (seeds: number) =>
   Effect.gen(function* () {
@@ -607,6 +736,7 @@ export const compactScenario = (seeds: number) =>
     yield* snapshotAfterThrough;
     yield* compactRaces;
     yield* tableStaysWhole;
+    yield* storedReset;
 
     return { ...bytes, ...(yield* readersConverge(seeds)) };
   });

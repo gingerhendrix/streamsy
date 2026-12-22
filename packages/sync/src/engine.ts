@@ -152,7 +152,7 @@ export interface TransitionStat {
 /**
  * Join the batches up to the first one that is up to date into one batch, and pass the rest on.
  * A replica that reads its stream again applies the catch-up in one transition, so no reader
- * sees the rows of a part of the head, such as a `reset` without the snapshot after it.
+ * sees the rows of a part of the head, such as a snapshot before its `snapshot-end`.
  */
 const caughtUpAtOnce = <A, E, R>(
   batches: Stream.Stream<Streams.Batch<A>, E, R>,
@@ -478,8 +478,9 @@ export const makeEngine = Effect.fn("Sync.makeEngine")(function* <G extends Stre
 
       // A trim or compact below the replica's offset fails the read with `OffsetGone`. The
       // follower then starts again from "-1" on the same replica (`REF-2gjr5p`). The head of a
-      // State stream begins with `reset`, which replaces the rows. Each trim or compact moves
-      // the trim point forward, so the same trim point twice ends the follower.
+      // State stream is a snapshot, and its `snapshot-end` drops the rows that it does not hold.
+      // Each trim or compact moves the trim point forward, so the same trim point twice ends the
+      // follower.
       const run = (earliest: string | undefined): Effect.Effect<void, Streams.FollowFailure> =>
         (earliest === undefined ? batches : caughtUpAtOnce(batches)).pipe(
           Stream.runForEach((batch) => transition(events.Server({ replica, batch }))),

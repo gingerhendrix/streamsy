@@ -73,10 +73,9 @@ for (const constrained of [false, true])
           const before = yield* stored("shape");
           expect(yield* stream.compact({ through: offsetAt(5) })).toEqual({ removed: 5 });
           expect(yield* stored("shape")).toEqual([
-            [offsetAt(4, 1), `{"headers":{"control":"reset"}}`],
-            [offsetAt(4, 2), `{"headers":{"control":"snapshot-start"}}`],
-            [offsetAt(4, 3), before[2]![1]],
-            [offsetAt(4, 4), before[4]![1]],
+            [offsetAt(4, 1), `{"headers":{"control":"snapshot-start"}}`],
+            [offsetAt(4, 2), before[2]![1]],
+            [offsetAt(4, 3), before[4]![1]],
             [offsetAt(5), `{"headers":{"control":"snapshot-end"}}`],
             before[5],
           ]);
@@ -90,11 +89,10 @@ for (const constrained of [false, true])
           expect(yield* stream.compact({ through: offsetAt(2) })).toEqual({ removed: 2 });
           expect(Array.map(yield* stored("empty"), ([offset]) => offset)).toEqual([
             offsetAt(1, 1),
-            offsetAt(1, 2),
             offsetAt(2),
           ]);
           yield* stream.append(DurableState.changes(address("empty"), [row("b")]));
-          expect(yield* stream.compact({ through: offsetAt(3) })).toEqual({ removed: 4 });
+          expect(yield* stream.compact({ through: offsetAt(3) })).toEqual({ removed: 3 });
         }),
       );
 
@@ -291,7 +289,7 @@ layer(MemoryStorage.layer(group, { readLimit: 2 }))((it) => {
           yield* Effect.flip(stream.follow({ offset: offsetAt(1) }).pipe(Stream.runCollect)),
         ).toMatchObject({ _tag: "OffsetGone" });
 
-        // From the start: `reset`, `snapshot-start`, b, a=2, `snapshot-end`, then c.
+        // From the start: `snapshot-start`, b, a=2, `snapshot-end`, then c.
         const all = yield* stream.follow().pipe(
           Stream.takeUntil(({ upToDate }) => upToDate),
           Stream.runCollect,
@@ -305,7 +303,7 @@ layer(MemoryStorage.layer(group, { readLimit: 2 }))((it) => {
                 : item.headers.control,
             ),
           ),
-        ).toEqual(["reset", "snapshot-start", "b=1", "a=2", "snapshot-end", "c=1"]);
+        ).toEqual(["snapshot-start", "b=1", "a=2", "snapshot-end", "c=1"]);
 
         // A reader part way through the snapshot reads on.
         expect((yield* wire.read(id, { offset: offsetAt(2, 2) })).messages).toHaveLength(2);

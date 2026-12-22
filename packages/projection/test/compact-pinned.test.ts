@@ -102,14 +102,14 @@ layer(withFamilies(host(), Workspace, Out))((it) => {
   it.effect("a compact of a range from the start fails the retry through the trim point", () =>
     Effect.gen(function* () {
       const s = yield* scenario("from-start");
-      const offsets = yield* s.write(["a", "a", "a", "a"]);
+      const offsets = yield* s.write(["a", "a", "a"]);
       yield* s.crash;
       const pin = yield* s.pin;
       // A read from "-1" never fails, so the pin keeps the trim point of the stream, here none.
-      expect(pin).toMatchObject({ from: "-1", count: 4 });
+      expect(pin).toMatchObject({ from: "-1", count: 3 });
       expect(pin).not.toHaveProperty("horizon");
-      // The snapshot of one row is four messages too, and ends at the same offset.
-      expect(yield* s.stream.compact({ through: last(offsets) })).toEqual({ removed: 4 });
+      // The snapshot of one row is three messages too, and ends at the same offset.
+      expect(yield* s.stream.compact({ through: last(offsets) })).toEqual({ removed: 3 });
       unreproducible(yield* s.run(), "the input was trimmed or compacted to");
     }),
   );
@@ -144,27 +144,27 @@ layer(withFamilies(host(), Workspace, Out))((it) => {
   );
 });
 
-// Pages of five messages, so that a unit can start inside a stored snapshot.
-layer(withFamilies(host(5), Workspace, Out))((it) => {
+// Pages of four messages, so that a unit can start inside a stored snapshot.
+layer(withFamilies(host(4), Workspace, Out))((it) => {
   it.effect("a unit that starts inside a stored snapshot retries with success", () =>
     Effect.gen(function* () {
       const s = yield* scenario("in-snapshot");
       const offsets = yield* s.write(["a", "b", "c", "d", "e"]);
       yield* s.stream.compact({ through: last(offsets) });
       // The first page ends after the third row of the snapshot.
-      expect(yield* s.run(1)).toMatchObject({ _tag: "Success", success: { items: 5 } });
+      expect(yield* s.run(1)).toMatchObject({ _tag: "Success", success: { items: 4 } });
       yield* s.crash;
       const pin = yield* s.pin;
       expect(pin).toMatchObject({ count: 3, nextOffset: last(offsets) });
       // It starts after the third row of the snapshot, above the trim point.
-      expect(pin?.from).toMatch(/_0*5$/);
+      expect(pin?.from).toMatch(/_0*4$/);
       yield* s.write(["f"]);
       // This compact removes nothing, so the pin stays good.
       expect(yield* s.stream.compact({ through: last(offsets) })).toEqual({ removed: 0 });
       expect(yield* s.run()).toMatchObject({ _tag: "Success", success: { units: 2, items: 4 } });
       const read = yield* (yield* Out).at({ name: "in-snapshot" }).collect();
       expect(read.items).toEqual([
-        "reset snapshot-start issue/a issue/b issue/c",
+        "snapshot-start issue/a issue/b issue/c",
         "issue/d issue/e snapshot-end",
         "issue/f",
       ]);
