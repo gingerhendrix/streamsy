@@ -330,6 +330,33 @@ describe("RemoteStreams live: websocket on the workerd live worker", () => {
     expect(["StreamNotFound", "StreamGone"]).toContain(error._tag);
   });
 
+  test('6b. reads from "-1" on an empty stream wait on one socket', async () => {
+    const traffic: Traffic = { sockets: [], live: [] };
+
+    const page = await Effect.runPromise(
+      Effect.gen(function* () {
+        const notes = (yield* Notes).singleton;
+        yield* notes.create();
+        const reader = yield* StreamsReader;
+        const id = StreamId.make("notes");
+        const empty = yield* reader.readNext(id, { offset: "-1" });
+
+        const waiting = yield* reader
+          .readNext(id, { offset: "-1", cursor: empty.cursor })
+          .pipe(Effect.forkChild);
+
+        yield* Effect.sleep("200 millis");
+        yield* notes.append(["first"]);
+
+        return yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds"));
+      }).pipe(Effect.provide(client(`/${unique("r6b")}`, traffic))),
+    );
+
+    expect(page.messages).toHaveLength(1);
+    expect(traffic.sockets).toHaveLength(1);
+    expect(traffic.live).toEqual([]);
+  });
+
   // Slow: workerd's idle timer is outside the test clock, so this waits in real time.
   // The 35 s park passes the client's 25 s frame deadline, so only a `pong` keeps the socket.
   test("7. an object hibernates under a parked Effect follow, which still yields the next append on the same socket", async () => {

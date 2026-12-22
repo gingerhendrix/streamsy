@@ -23,6 +23,11 @@ interface Connection {
   readonly touch: boolean;
   pull?: ReadBatch;
   offset: string;
+  /**
+   * True for a connection opened at `"-1"`, until it delivers a message. An empty stream's
+   * page moves `offset` to its tail, but a caller that got no message can still ask for `"-1"`.
+   */
+  atStart: boolean;
   cursor?: string;
 }
 
@@ -105,7 +110,12 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
   const fresh = (id: StreamId, input: ReadNextOptions, slot: Slot) =>
     Effect.gen(function* () {
       const connection = yield* Scope.fork(owner).pipe(
-        Effect.map((scope): Connection => ({ ...input, scope, touch: touchOf(input) })),
+        Effect.map((scope): Connection => ({
+          ...input,
+          scope,
+          touch: touchOf(input),
+          atStart: input.offset === "-1",
+        })),
         Effect.tap((opened) =>
           Effect.sync(() => {
             slot.connection = opened;
@@ -130,7 +140,7 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
 
       if (
         connection?.pull !== undefined &&
-        connection.offset === input.offset &&
+        (connection.offset === input.offset || (connection.atStart && input.offset === "-1")) &&
         connection.touch === touchOf(input) &&
         (input.cursor === undefined || connection.cursor === input.cursor)
       ) {
@@ -158,6 +168,8 @@ export const sseReadNext = (owner: Scope.Scope, open: Open): Reader<TransportFau
         return Effect.sync(() => {
           connection.offset = exit.value.nextOffset;
           connection.cursor = exit.value.cursor;
+
+          if (exit.value.messages.length > 0) connection.atStart = false;
         });
       }),
     );

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Array, Effect, Layer, Schema, Stream } from "effect";
+import { Array, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { DurableState, MemoryStorage, StreamId, Streamsy, Frontier } from "@streamsy/core";
@@ -277,6 +277,44 @@ it.effect("returns a bodyless control and reconnects after thirty seconds withou
       yield* TestClock.adjust("30 seconds");
       const next = yield* reader.readNext(id, { offset: empty.nextOffset, cursor: empty.cursor });
       expect(next).toMatchObject({ messages: [], nextOffset: ZERO_OFFSET, timedOut: true });
+      expect(liveReads).toHaveLength(2);
+    }).pipe(Effect.provideContext(yield* Layer.build(layer)));
+  }),
+);
+
+it.live('reads from "-1" on an empty stream wait on one connection until a message', () =>
+  Effect.gen(function* () {
+    const { baseUrl, liveReads } = yield* testHost();
+
+    const layer = RemoteStreams.layerProtocol({ baseUrl, live: "sse" }).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
+
+    yield* Effect.gen(function* () {
+      const id = StreamId.make("empty");
+      const contentType = "application/octet-stream";
+      const data = new Uint8Array([1]);
+      const writer = yield* StreamsWriter;
+      const reader = yield* StreamsReader;
+      yield* writer.create(id, { contentType });
+      const empty = yield* reader.readNext(id, { offset: "-1" });
+      expect(empty).toMatchObject({ messages: [], nextOffset: ZERO_OFFSET, upToDate: true });
+
+      const waiting = yield* Effect.forkChild(
+        reader.readNext(id, { offset: "-1", cursor: empty.cursor }),
+      );
+
+      yield* Effect.sleep("50 millis");
+      const { offset } = yield* writer.append(id, { contentType, data });
+      expect(yield* Fiber.join(waiting)).toMatchObject({
+        messages: [{ data }],
+        nextOffset: offset,
+      });
+      expect(liveReads).toHaveLength(1);
+
+      // The connection is past the message now, so a read from the start needs a new one.
+      const replay = yield* reader.readNext(id, { offset: "-1" });
+      expect(replay).toMatchObject({ messages: [{ data }], nextOffset: offset });
       expect(liveReads).toHaveLength(2);
     }).pipe(Effect.provideContext(yield* Layer.build(layer)));
   }),

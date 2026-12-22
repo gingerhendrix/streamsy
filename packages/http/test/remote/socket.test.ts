@@ -214,6 +214,9 @@ const longPollPage = (offset: string, body = "[1]") =>
     },
   });
 
+/** The tail that a server reports for a stream with no messages. */
+const EMPTY = Offset.make("0000_0000");
+
 const O1 = Offset.make("0000_0001");
 
 const O2 = Offset.make("0000_0002");
@@ -635,5 +638,50 @@ it.effect("19. a defect in the frame pump fails the waiting read, and the next r
     yield* TestClock.adjust("250 millis");
     yield* until(() => sockets.length === 2);
     yield* Fiber.interrupt(next);
+  }).pipe(Effect.scoped),
+);
+
+it.effect('20. reads from "-1" on an empty stream wait on one socket', () =>
+  Effect.gen(function* () {
+    const { sockets, readNext, connect } = yield* harness();
+    const { fiber, socket } = yield* connect({ offset: "-1" }, 0);
+    socket.autoPong = true;
+    batch(socket, EMPTY);
+    const empty = yield* Fiber.join(fiber);
+    expect(empty).toMatchObject({ messages: [], nextOffset: EMPTY, upToDate: true });
+
+    // An empty page gives the caller nothing to save, so it can ask for "-1" again.
+    const parked = yield* Effect.forkChild(readNext({ offset: "-1", cursor: empty.cursor }));
+    yield* TestClock.adjust("30 seconds");
+    expect(yield* Fiber.join(parked)).toMatchObject({ messages: [], nextOffset: EMPTY });
+    expect(sockets).toHaveLength(1);
+
+    const waiting = yield* Effect.forkChild(readNext({ offset: "-1" }));
+    yield* Effect.yieldNow;
+    batch(socket, O1, [1]);
+    const first = yield* Fiber.join(waiting);
+    expect(first).toMatchObject({ nextOffset: O1, timedOut: false });
+    expect(first.messages).toHaveLength(1);
+    expect(sockets).toHaveLength(1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect('21. after a message, a read from "-1" opens a new socket', () =>
+  Effect.gen(function* () {
+    const { sockets, readNext, connect } = yield* harness();
+    const { fiber, socket } = yield* connect({ offset: "-1" }, 0);
+    batch(socket, EMPTY);
+    batch(socket, O1, [1]);
+    // An empty page after the message must not make "-1" the socket's position again.
+    batch(socket, O1);
+    yield* Fiber.join(fiber);
+    yield* readNext({ offset: EMPTY });
+    yield* readNext({ offset: O1 });
+
+    const replay = yield* connect({ offset: "-1" }, 1);
+    batch(replay.socket, O1, [1]);
+    expect((yield* Fiber.join(replay.fiber)).messages).toHaveLength(1);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1]?.url).toContain("offset=-1");
   }).pipe(Effect.scoped),
 );
