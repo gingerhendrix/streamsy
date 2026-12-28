@@ -54,12 +54,12 @@
     "@streamsy/core": "workspace:^"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.1",
-    "@effect/platform-deno": "4.2.1",
-    "@effect/platform-node": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-deno": "4.2.2",
+    "@effect/platform-node": "4.2.2",
     "@effect/vitest": "catalog:",
     "@types/bun": "^1.4.3",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

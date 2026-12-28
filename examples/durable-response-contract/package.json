@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@durable-streams/client": "^0.2.7",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "typescript": "catalog:",

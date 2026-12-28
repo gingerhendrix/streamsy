@@ -173,7 +173,7 @@ it.layer(TestLive, { buildPerTest: true })("the page as a Play", (layered) => {
         yield* play.submit(HtmlLocator.label("New issue title"));
 
         yield* play.change(HtmlLocator.label("Status for First to move"), "in_progress");
-        yield* play.expect(Locator.text("Change rejected")).toBeAbsent();
+        yield* play.expect(Locator.text("Change rejected", { exact: false })).toBeAbsent();
         yield* play.change(HtmlLocator.label("Status for Second to move"), "in_progress");
 
         yield* play.expect(Locator.text("Change rejected")).toExist();

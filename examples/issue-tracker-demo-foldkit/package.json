@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@durable-streams/client": "^0.2.7",
-    "@effect/platform-browser": "4.2.1",
+    "@effect/platform-browser": "4.2.2",
     "@streamsy/issue-tracker-demo-contract": "workspace:*",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "foldkit": "0.170.0",
     "issue-tracker-demo": "workspace:*"
   },

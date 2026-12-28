@@ -458,7 +458,7 @@ test("Story can resolve a Live mutation and Scene can supply decoded rows", () =
           pending: false,
           offsets: { [address.id]: Offset.make("offset") },
         })
-        .expect(Locator.text("{from-scene}"))
+        .expect(Locator.text("{from-scene}", { exact: false }))
         .toExist();
     }),
   ).pipe(Effect.runPromise));

@@ -13,11 +13,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@effect/atom-react": "4.2.1",
-    "@effect/platform-browser": "4.2.1",
+    "@effect/atom-react": "4.2.2",
+    "@effect/platform-browser": "4.2.2",
     "@streamsy/durable-response-contract": "workspace:*",
     "durable-response": "workspace:*",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "react": "latest",
     "react-dom": "latest",
     "scheduler": "0.28.0"

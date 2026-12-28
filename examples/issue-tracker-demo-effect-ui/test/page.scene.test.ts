@@ -50,7 +50,7 @@ describe("the workspace stream", () => {
         .toExist()
         .loaded("workspace", workspaceResult(seeded))
         .loaded("status", status())
-        .expect(Locator.text("Loading durable stream database…"))
+        .expect(Locator.text("Loading durable stream database…", { exact: false }))
         .toBeAbsent()
         .expect(HtmlLocator.role("heading", { name: "Demo" }))
         .toExist()
@@ -160,7 +160,7 @@ describe("optimistic writes (A4)", () => {
         .fail(UpdateIssue, new WriteRefused({ message: wipNotice }))
         .expect(pendingRow)
         .toBeAbsent()
-        .expect(Locator.text(wipNotice))
+        .expect(Locator.text(wipNotice, { exact: false }))
         .toExist()
         .expect(HtmlLocator.label("Status for Fix the reader"))
         .toHaveValue("open")
@@ -169,7 +169,7 @@ describe("optimistic writes (A4)", () => {
           WaitBeforeNoticeDismissal,
           Message.CompletedWaitBeforeNoticeDismissal({ noticeId: 0 }),
         )
-        .expect(Locator.text(wipNotice))
+        .expect(Locator.text(wipNotice, { exact: false }))
         .toBeAbsent();
     }),
   );
@@ -193,7 +193,7 @@ describe("the status filter (A2)", () => {
         .expect(HtmlLocator.role("button", { name: "Fix the reader" }))
         .toBeAbsent()
         .click(chip(/^In progress/))
-        .expect(Locator.text("No issues with this status."))
+        .expect(Locator.text("No issues with this status.", { exact: false }))
         .toExist();
     }),
   );
