@@ -193,7 +193,7 @@ test("declared rows, stream and state share one memory app and their declared co
 });
 
 // Compile-only probes: bad routes must never reach registration.
-const typeChecks = () => {
+export const typeChecks = () => {
   // @ts-expect-error route params must equal stream params
   Http.mount(board, "/board/:wrong");
   // @ts-expect-error missing stream parameter
@@ -275,5 +275,3 @@ const typeChecks = () => {
     Projection.saved(fixed.singleton).pipe(Effect.map(({ state }) => state)),
   );
 };
-
-void typeChecks;

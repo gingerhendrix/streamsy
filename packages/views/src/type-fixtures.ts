@@ -16,16 +16,12 @@ interface FixtureRow {
 
 const x = selectors<FixtureRow>();
 
-const booleanExpression: TypedExpression<boolean> = x.row.enabled.eq(true);
+export const booleanExpression: TypedExpression<boolean> = x.row.enabled.eq(true);
 
-const optionalValue: TypedExpression<string> = x.row.assigneeId.unwrap();
-
-void booleanExpression;
-
-void optionalValue;
+export const optionalValue: TypedExpression<string> = x.row.assigneeId.unwrap();
 
 // @ts-expect-error unknown row fields must fail declaration typechecking
-void x.row.missing;
+export const missingField = x.row.missing;
 
 // @ts-expect-error incompatible comparisons must not be lifted
 x.row.count.eq("one");
@@ -49,20 +45,16 @@ fixtureRelation.where(() => []);
 // @ts-expect-error every listed predicate must be boolean
 fixtureRelation.where((row) => [row.enabled.eq(true), row.count]);
 
-const counts: TypedAggregateExpression<readonly number[]> = list(x.row.count);
-
-void counts;
+export const counts: TypedAggregateExpression<readonly number[]> = list(x.row.count);
 
 // @ts-expect-error list requires a string or number expression
 list(x.row.enabled);
 
 const projectCount = fn("project-count", 1, (count: number) => ({ doubled: count * 2 }));
 
-const doubled: Relation<{ doubled: number }> = fixtureRelation.selectRow((row) =>
+export const doubled: Relation<{ doubled: number }> = fixtureRelation.selectRow((row) =>
   projectCount(row.count),
 );
-
-void doubled;
 
 const lineage: Relation<{
   readonly node: string;
@@ -127,13 +119,11 @@ interface IrNamedRow {
 declare const irNamedRelation: Relation<IrNamedRow>;
 
 // Row fields named like IR properties read the field and keep their row type.
-const irNamedSelect: Relation<{
+export const irNamedSelect: Relation<{
   readonly id: string;
   readonly kind: string;
   readonly path: string;
 }> = irNamedRelation.select((row) => ({ id: row.id, kind: row.kind, path: row.path }));
-
-void irNamedSelect;
 
 irNamedRelation.where((row) => row.kind.eq("web").and(row.scope.gte(2)));
 

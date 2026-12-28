@@ -467,10 +467,10 @@ test("one Projection.follow span covers every pass of the stream", () =>
       expect(follows).toHaveLength(1);
 
       const underFollow = (span: Tracer.AnySpan): boolean =>
-        Option.match(span instanceof Tracer.NativeSpan ? span.parent : Option.none(), {
-          onNone: () => false,
-          onSome: (parent) => parent === follows[0] || underFollow(parent),
-        });
+        Option.exists(
+          span instanceof Tracer.NativeSpan ? span.parent : Option.none(),
+          (parent) => parent === follows[0] || underFollow(parent),
+        );
 
       const passes = Array.filter(spans, (span) => span.name === "Projection.pass");
       expect(passes.length).toBeGreaterThan(0);
@@ -1081,6 +1081,7 @@ for (const reason of ["TokenConflict", "StreamBusy"] as const) {
             append: (...args) =>
               Effect.suspend(() => {
                 if (reason === "StreamBusy" && attempts++ === 0)
+                  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- The StreamBusy constructor creates the error on the next line.
                   return Effect.fail(new StreamBusy({ id: output.id }));
 
                 return writer.append(...args);

@@ -313,11 +313,17 @@ function checkExpression(
     return;
   }
 
-  if (expression.kind === "unary")
-    return checkExpression(expression.operand, scopes, `${path}.operand`, plan, add, node);
+  if (expression.kind === "unary") {
+    checkExpression(expression.operand, scopes, `${path}.operand`, plan, add, node);
 
-  if (expression.kind === "field")
-    return checkExpression(expression.object, scopes, `${path}.object`, plan, add, node);
+    return;
+  }
+
+  if (expression.kind === "field") {
+    checkExpression(expression.object, scopes, `${path}.object`, plan, add, node);
+
+    return;
+  }
 
   if (expression.kind === "binary") {
     checkExpression(expression.left, scopes, `${path}.left`, plan, add, node);

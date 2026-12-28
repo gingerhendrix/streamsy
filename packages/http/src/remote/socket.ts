@@ -168,9 +168,7 @@ const pump = (
     }
   }).pipe(
     Effect.catch((end: End) => Queue.fail(batches, end)),
-    Effect.onExit((exit) =>
-      Exit.isSuccess(exit) ? Effect.void : Queue.fail(batches, pumpStopped(exit.cause)),
-    ),
+    Effect.onError((cause) => Queue.fail(batches, pumpStopped(cause))),
   );
 
 /** The next batch, or a local timed-out result after 30 s without one. */

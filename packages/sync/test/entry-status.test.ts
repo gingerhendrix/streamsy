@@ -104,11 +104,15 @@ test("two scopes on one entry share its circuit, and it closes one linger after 
         [QueryInternals]: {
           ...internals,
           open: (...args) =>
-            Effect.sync(() => void opens++).pipe(
+            Effect.sync(() => {
+              opens += 1;
+            }).pipe(
               Effect.andThen(internals.open(...args)),
               Effect.map((circuit) => ({
                 ...circuit,
-                close: Effect.sync(() => void closes++).pipe(Effect.andThen(circuit.close)),
+                close: Effect.sync(() => {
+                  closes += 1;
+                }).pipe(Effect.andThen(circuit.close)),
               })),
             ),
         },

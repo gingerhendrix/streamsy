@@ -57,7 +57,8 @@ layer(host)((it) => {
                   appends += 1;
 
                   return appends === 1
-                    ? Effect.fail(new StreamBusy({ id: Output.address({}).id }))
+                    ? // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- The StreamBusy constructor creates the error on the next line.
+                      Effect.fail(new StreamBusy({ id: Output.address({}).id }))
                     : output.wire.append(...args);
                 }),
             },
@@ -74,7 +75,7 @@ layer(host)((it) => {
 
             const context = yield* Effect.context<Layer.Success<typeof host>>();
 
-            const scheduler = yield* makeWakeups(
+            const scheduler = yield* makeWakeups<Layer.Success<typeof host>>(
               Context.add(context, AlarmSlot, {
                 current: Effect.succeedNone,
                 arm: () => Effect.void,

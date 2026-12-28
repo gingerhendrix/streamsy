@@ -62,7 +62,7 @@ export const noTriggers: AttachProjection = (projection, options) => {
         Effect.provide(context),
       );
 
-      void source;
+      return [source];
     }),
   );
 };
@@ -135,7 +135,7 @@ export const passThrough: AttachProjection = (projection, options) => {
         Effect.provide(context),
       );
 
-      void source;
+      return [source];
     }),
   );
 };
@@ -154,7 +154,7 @@ export const soundness: AttachProjection = (projection, options) => {
 
       const open: Effect.Effect<unknown, never, Unrelated> = provided;
 
-      void [closed, open];
+      return [closed, open];
     }),
   );
 };

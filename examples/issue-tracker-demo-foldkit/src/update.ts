@@ -285,10 +285,10 @@ const saveTitle = (model: Model): UpdateReturn =>
       const closed = modifyFields(model, { maybeTitleEdit: () => Option.none() });
       const title = draft.trim();
 
-      const isRename = Option.match(Record.get(workspaceIssues(model), issueId), {
-        onNone: () => false,
-        onSome: (issue) => title !== "" && title !== issue.title,
-      });
+      const isRename = Option.exists(
+        Record.get(workspaceIssues(model), issueId),
+        (issue) => title !== "" && title !== issue.title,
+      );
 
       return isRename
         ? stamp(closed, Intent.UpdateIssue({ issueId, patch: { title } }))

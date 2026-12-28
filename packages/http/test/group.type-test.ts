@@ -20,17 +20,15 @@ const remoteStreams = RemoteStreams.layer(group, { baseUrl: "http://localhost" }
 
 const list = RemoteStreams.layer(Streamsy.group(A, B), { baseUrl: "http://localhost" });
 
-const remote: Equal<Layer.Success<typeof remoteStreams>, A | B> = true;
+export const remote: Equal<Layer.Success<typeof remoteStreams>, A | B> = true;
 
-const remoteList: Equal<Layer.Success<typeof list>, A | B> = true;
+export const remoteList: Equal<Layer.Success<typeof list>, A | B> = true;
 
-const client: Equal<Layer.Services<typeof remoteStreams>, HttpClient.HttpClient> = true;
-
-void [remote, remoteList, client];
+export const client: Equal<Layer.Services<typeof remoteStreams>, HttpClient.HttpClient> = true;
 
 const routes = Http.routes(group, { access: "full" });
 
-const routeRequirements: Equal<
+export const routeRequirements: Equal<
   Layer.Services<typeof routes>,
   HttpRouter.HttpRouter | HttpRouter.Request.From<"Requires", A | B>
 > = true;
@@ -38,9 +36,7 @@ const routeRequirements: Equal<
 // @ts-expect-error A group's host must explicitly choose an HTTP access policy.
 Http.routes(group);
 
-void routeRequirements;
-
-const protocolRemote: Equal<
+export const protocolRemote: Equal<
   Layer.Success<ReturnType<typeof RemoteStreams.layerProtocol>>,
   StreamsReader | StreamsWriter
 > = true;
@@ -50,12 +46,10 @@ const mappedRemote = Effect.map(
   RemoteStreams.layerProtocol,
 );
 
-const pointFreeRemote: Equal<
+export const pointFreeRemote: Equal<
   Layer.Success<Effect.Success<typeof mappedRemote>>,
   StreamsReader | StreamsWriter
 > = true;
-
-void [protocolRemote, pointFreeRemote];
 
 // @ts-expect-error Application RemoteStreams always requires streams.
 RemoteStreams.layer({ baseUrl: "http://localhost" });

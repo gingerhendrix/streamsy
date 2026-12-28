@@ -73,8 +73,10 @@ const owners = () => {
       catch: (cause) => objectTransportError(request, cause),
     });
 
-  const dispose = Effect.promise(() =>
-    Promise.all(Array.from(objects.values(), (object) => object.dispose())),
+  const dispose = Effect.suspend(() =>
+    Effect.forEach(objects.values(), (object) => Effect.promise(() => object.dispose()), {
+      concurrency: "unbounded",
+    }),
   );
 
   return { names, fetch, dispose };

@@ -299,10 +299,10 @@ export const storageDialectSuite = (dialect: SqlDialect): void => {
               ),
               typedFault: Exit.isFailure(fault)
                 ? !Cause.hasDies(fault.cause) &&
-                  Option.match(Cause.findErrorOption(fault.cause), {
-                    onNone: () => false,
-                    onSome: Predicate.isTagged("StorageFault"),
-                  })
+                  Option.exists(
+                    Cause.findErrorOption(fault.cause),
+                    Predicate.isTagged("StorageFault"),
+                  )
                 : false,
             };
           }),

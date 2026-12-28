@@ -55,27 +55,27 @@ type Equal<A, B> = Assignability<A> extends Assignability<B> ? true : false;
 
 type HostOutputs = StorageOwner | SqlClient.SqlClient;
 
-const bunExact: Equal<
+export const bunExact: Equal<
   Layer.Success<typeof bun>,
   HostOutputs | Notes | Streamsy.Owned<Notes>
 > = true;
 
-const bunRequirements: Equal<Layer.Services<typeof bun>, never> = true;
+export const bunRequirements: Equal<Layer.Services<typeof bun>, never> = true;
 
-const bunErrors: Equal<Layer.Error<typeof bun>, StorageFault> = true;
+export const bunErrors: Equal<Layer.Error<typeof bun>, StorageFault> = true;
 
 const rawSql = SqlStorage.layer(group, { client: SqliteClient.make({ filename: ":memory:" }) });
 
-const sqlExact: Equal<
+export const sqlExact: Equal<
   Layer.Success<typeof rawSql>,
   HostOutputs | Notes | Streamsy.Owned<Notes>
 > = true;
 
-const sqlRequirements: Equal<Layer.Services<typeof rawSql>, never> = true;
+export const sqlRequirements: Equal<Layer.Services<typeof rawSql>, never> = true;
 
-const sqlErrors: Equal<Layer.Error<typeof rawSql>, StorageFault | SqlError.SqlError> = true;
+export const sqlErrors: Equal<Layer.Error<typeof rawSql>, StorageFault | SqlError.SqlError> = true;
 
-function exactDurable(durableOptions: DurableObjectStorage.Options) {
+export function exactDurable(durableOptions: DurableObjectStorage.Options) {
   const host = DurableObjectStorage.layer(group, durableOptions);
 
   const outputs: Equal<
@@ -88,5 +88,3 @@ function exactDurable(durableOptions: DurableObjectStorage.Options) {
 
   return [outputs, requirements, errors];
 }
-
-void [bunExact, bunRequirements, bunErrors, sqlExact, sqlRequirements, sqlErrors, exactDurable];

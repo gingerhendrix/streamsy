@@ -21,12 +21,8 @@ export const expanded = Projection.process({
     output: "state",
     collection: "sum",
     records: (item) => [{ ref: item.id, value: item.n }],
-    key: (record, unit) => {
-      const params: { readonly workspace: string; readonly source: string } = unit.params;
-      void params;
-
-      return record.ref;
-    },
+    key: (record, _unit: Unit<{ readonly workspace: string; readonly source: string }>) =>
+      record.ref,
     fold: (_previous, record) => Effect.succeed({ id: record.ref, count: record.value }),
   }),
 });
@@ -61,10 +57,11 @@ export const fallible = Projection.process({
     output: "state",
     collection: "sum",
     key: (record) => record.id,
-    fold: (previous, record, unit) => {
-      const check: Unit<{ readonly workspace: string; readonly source: string }> = unit;
-      void check;
-
+    fold: (
+      previous,
+      record,
+      _unit: Unit<{ readonly workspace: string; readonly source: string }>,
+    ) => {
       return record.n < 0 ? Effect.fail("negative" as const) : fold(previous, record);
     },
   }),

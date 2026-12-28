@@ -109,7 +109,6 @@ export const service = Effect.gen(function* () {
     InvalidCreateRequest
   > = true;
 
-  void validationError;
   const appended = events.append([item], { expectedOffset: Offset.make("0") });
 
   const conditionalService: Equal<ErrorOf<typeof appended>, Base | OffsetMismatch> = true;
@@ -126,7 +125,7 @@ export const service = Effect.gen(function* () {
   const collected = yield* events.collect();
   const collectResult: Equal<typeof collected, Streams.Collected<{ readonly n: number }>> = true;
 
-  return [empty, conditionalService, foldResult, collectResult];
+  return [validationError, empty, conditionalService, foldResult, collectResult];
 });
 
 // A fold's reducer gets the address's item type.

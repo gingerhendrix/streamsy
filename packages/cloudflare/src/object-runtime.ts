@@ -188,7 +188,7 @@ export function acquireObject<A, R>(
         Effect.tapCause((cause) =>
           Cause.hasInterruptsOnly(cause) ? Effect.void : logStartupFailure(cause),
         ),
-        Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
+        Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
       );
     }).pipe(Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? "Infinity" : 0)));
   });

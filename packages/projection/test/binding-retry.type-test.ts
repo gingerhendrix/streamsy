@@ -30,10 +30,8 @@ const process = Projection.process({
   process: (_, unit, context) => {
     const attempt: number = context.attempt;
     const id: number = unit.params.id;
-    void attempt;
-    void id;
 
-    return Effect.void;
+    return Effect.asVoid(Effect.succeed([attempt, id]));
   },
 });
 
@@ -70,13 +68,11 @@ export const attached = Projection.attach(process);
 export const alarm = ProjectionWakeup.attach(process);
 
 // @ts-expect-error FailureSink remains required by the attach layer.
-const noHookService: Layer.Layer<
+export const noHookService: Layer.Layer<
   never,
   never,
   Exclude<Layer.Services<typeof attached>, FailureSink>
 > = attached;
-
-void noHookService;
 
 // Even a service that transaction: true supplies to the handler stays required by the hook.
 const sqlHook = Projection.process({
@@ -89,13 +85,11 @@ const sqlHook = Projection.process({
 export const sqlAttached = Projection.attach(sqlHook);
 
 // @ts-expect-error The hook runs outside the transaction and needs a caller-provided SqlClient.
-const noSql: Layer.Layer<
+export const noSql: Layer.Layer<
   never,
   never,
   Exclude<Layer.Services<typeof sqlAttached>, SqlClient.SqlClient>
 > = sqlAttached;
-
-void noSql;
 
 Projection.attach(process, {
   // @ts-expect-error The attach retry name was removed.

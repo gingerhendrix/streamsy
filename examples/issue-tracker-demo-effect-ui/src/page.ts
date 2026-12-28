@@ -93,10 +93,10 @@ const saveTitle = IssueTrackerPageDef.update(($) =>
       const closed = $.evolve({ maybeTitleEdit: Option.none() });
       const title = draft.trim();
 
-      const isRename = Option.match(findIssue($.queries.workspace, issueId), {
-        onNone: () => false,
-        onSome: (issue) => title !== "" && title !== issue.title,
-      });
+      const isRename = Option.exists(
+        findIssue($.queries.workspace, issueId),
+        (issue) => title !== "" && title !== issue.title,
+      );
 
       return isRename
         ? closed.run(stamp(Intent.UpdateIssue({ issueId, patch: { title } })))

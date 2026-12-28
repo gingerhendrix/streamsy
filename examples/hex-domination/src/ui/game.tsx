@@ -679,27 +679,35 @@ export function GameScreen(props: GameScreenProps) {
       }
 
       if (selection?.kind === "attack") {
-        if (id === selection.from) return setSelection(null);
+        if (id === selection.from) {
+          setSelection(null);
+          return;
+        }
         const choice = attackChoicesFrom(selection.from).find((option) => option.to === id);
         if (choice) {
-          return setSelection({
+          setSelection({
             ...selection,
             to: id,
             dice: choice.maxAttackerDice,
           });
+          return;
         }
       }
       if (selection?.kind === "fortify") {
-        if (id === selection.from) return setSelection(null);
+        if (id === selection.from) {
+          setSelection(null);
+          return;
+        }
         const reachable = fortifyChoiceFrom(selection.from)?.reachable.find(
           (option) => option.to === id,
         );
         if (reachable) {
-          return setSelection({
+          setSelection({
             ...selection,
             to: id,
             armies: Math.min(1, reachable.maxArmies),
           });
+          return;
         }
       }
 

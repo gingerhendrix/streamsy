@@ -185,13 +185,15 @@ async function startFixture(state: FixtureState) {
     if (url.pathname === "/v1/games/game/map") {
       state.mapReads += 1;
       if (!state.started) {
-        return sendJson(
+        sendJson(
           response,
           { status: "rejected", error: { code: "GAME_NOT_STARTED", message: "not yet" } },
           409,
         );
+        return;
       }
-      return sendJson(response, MAP);
+      sendJson(response, MAP);
+      return;
     }
 
     if (url.pathname === "/v1/games/game/players/me/actions") {
@@ -199,11 +201,12 @@ async function startFixture(state: FixtureState) {
       // a launcher that parsed only this fixture would prove nothing. `wait` is
       // no longer part of the contract, so a request carrying one is refused.
       if (url.searchParams.has("wait")) {
-        return sendJson(
+        sendJson(
           response,
           { status: "rejected", error: { code: "BAD_REQUEST", message: "wait is gone" } },
           400,
         );
+        return;
       }
       state.actionsReads += 1;
       // Offsets are plain indexes into the fixture's message list.
@@ -215,7 +218,8 @@ async function startFixture(state: FixtureState) {
         response.write(
           actionsControlFrame({ nextOffset: String(state.messages.length), upToDate: true }),
         );
-        return response.end();
+        response.end();
+        return;
       }
       // Nothing to report: re-state the cursor, then either hold the connection
       // open (a cancellation has something real to abort) or close on the
@@ -242,12 +246,13 @@ async function startFixture(state: FixtureState) {
         state.parked.push(response);
         return;
       }
-      return sendJson(response, {
+      sendJson(response, {
         status: seen ? "duplicate" : "accepted",
         commandId: JSON.parse(body).commandId,
         turnId: JSON.parse(body).turnId,
         eventOffset: "off-1",
       });
+      return;
     }
 
     response.writeHead(404).end();

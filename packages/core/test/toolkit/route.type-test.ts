@@ -15,36 +15,24 @@ const codecs = { user: Schema.String };
 
 type Codecs = typeof codecs;
 
-const inferred: Params<Codecs> = { user: "ann" };
-
-void inferred;
+export const inferred: Params<Codecs> = { user: "ann" };
 
 // @ts-expect-error the parameter type comes from the codec, not from the caller
-const wrongType: Params<Codecs> = { user: 7 };
-
-void wrongType;
+export const wrongType: Params<Codecs> = { user: 7 };
 
 // @ts-expect-error the parameter set is exactly the codec record's key set
-const wrongKey: Params<Codecs> = { account: "ann" };
-
-void wrongKey;
+export const wrongKey: Params<Codecs> = { account: "ann" };
 
 const numbers = { orderId: Schema.FiniteFromString };
 
-const numeric: Params<typeof numbers> = { orderId: 7 };
-
-void numeric;
+export const numeric: Params<typeof numbers> = { orderId: 7 };
 
 // @ts-expect-error a numeric codec decodes to a number, not a string
-const numericText: Params<typeof numbers> = { orderId: "7" };
-
-void numericText;
+export const numericText: Params<typeof numbers> = { orderId: "7" };
 
 const two = { user: Schema.String, kind: Schema.String };
 
-const both: Params<typeof two> = { user: "ann", kind: "note" };
-
-void both;
+export const both: Params<typeof two> = { user: "ann", kind: "note" };
 
 // A matching template and codec record is accepted.
 StreamRoute.json("journal/:user", { params: { user: Schema.String }, schema: Entry });
@@ -125,9 +113,7 @@ StreamRoute.json(`results/:user/g/${generation}`, { schema: Entry });
 // The decoded parameter type flows into `address`, so a route builds its own address shape.
 const journal = StreamRoute.json("journal/:user", { params: one, schema: Entry });
 
-const built = journal.address({ user: "ann" });
-
-void built;
+export const built = journal.address({ user: "ann" });
 
 // @ts-expect-error the address constructor takes the decoded parameter set
 journal.address({ account: "ann" });
@@ -137,7 +123,7 @@ const catalog = StreamRoute.state("catalog/:user", {
   collections: { entry: { schema: Entry, key: "text" } },
 });
 
-void catalog.address({ user: "ann" }).collections.entry.schema;
+export const entrySchema = catalog.address({ user: "ann" }).collections.entry.schema;
 
 StreamRoute.state("catalog/:user", {
   // @ts-expect-error template params must be exact

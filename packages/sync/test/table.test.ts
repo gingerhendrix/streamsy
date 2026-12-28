@@ -85,7 +85,11 @@ const openSqlTable = (workspaceId: string) =>
     const table = WorkspaceTable.at({ workspaceId });
     const stats = { units: 0 };
     yield* Projection.follow(table).pipe(
-      Stream.runForEach(() => Effect.sync(() => void stats.units++)),
+      Stream.runForEach(() =>
+        Effect.sync(() => {
+          stats.units += 1;
+        }),
+      ),
       Effect.tapCause((cause) => Effect.logError("sql table follower failed", cause)),
       Effect.provideContext(context),
       Effect.forkScoped,

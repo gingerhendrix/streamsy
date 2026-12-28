@@ -17,6 +17,7 @@ const streams = Streamsy.group(Streamsy.Wildcard);
 /** The runtime phase alone reads raw Durable Object storage. */
 export class StreamsObject extends Cloudflare.DurableObject<StreamsObject>()(
   "Streams",
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- RuntimeContext is only a requirement of the Effect. Alchemy provides it.
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState;
 

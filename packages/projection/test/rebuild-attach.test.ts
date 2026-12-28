@@ -312,7 +312,7 @@ layer(host)((it) => {
       let armed = Option.none<number>();
       const ctx = yield* Effect.context<Layer.Success<typeof host>>();
 
-      const scheduler = yield* makeWakeups(
+      const scheduler = yield* makeWakeups<Layer.Success<typeof host>>(
         Context.add(ctx, AlarmSlot, {
           current: Effect.sync(() => armed),
           arm: (at) =>

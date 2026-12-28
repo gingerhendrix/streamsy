@@ -361,60 +361,58 @@ test("state is an ordinary output name; duplicate streams fail at at", () => {
 });
 
 // Compile-only public result constraints. Each invalid handler must be rejected.
-const checkTypes = () => {
-  void Projection.emit({
+export const checkTypes = () => [
+  Projection.emit({
     id: "type",
     inputs: { input },
     outputs: declarations,
     emit: () => Effect.succeed({ a: [1] }),
-  }).singleton;
-  void Projection.emit({
+  }).singleton,
+  Projection.emit({
     id: "type",
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error undeclared c
     emit: () => Effect.succeed({ a: [1], b: [], c: [] }),
-  }).singleton;
-  void Projection.emit({
+  }).singleton,
+  Projection.emit({
     id: "type",
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error wrong a item type
     emit: () => Effect.succeed({ a: ["bad"], b: [] }),
-  }).singleton;
-  void Projection.emit({
+  }).singleton,
+  Projection.emit({
     id: "type",
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error each may return only declared output keys
     emit: () => Effect.succeed({ a: [1], b: [], wrong: [] }),
-  }).singleton;
-  void Projection.mapAccumBatch({
+  }).singleton,
+  Projection.mapAccumBatch({
     id: "type",
     inputs: { input },
     outputs: declarations,
     state: { schema: Schema.Finite, initial: 0 },
     // @ts-expect-error output keys are checked with state too
     mapAccumBatch: (state) => Effect.succeed([state, { a: [], b: [], wrong: [] }] as const),
-  }).singleton;
-  void Projection.mapAccumBatch({
+  }).singleton,
+  Projection.mapAccumBatch({
     id: "type",
     inputs: { input },
     outputs: {},
     state: { schema: Schema.Finite, initial: 0 },
     // @ts-expect-error the returned state must match the declared state schema
     mapAccumBatch: () => Effect.succeed(["bad", {}] as const),
-  }).singleton;
-  void Projection.emit({
+  }).singleton,
+  Projection.emit({
     id: "type",
     inputs: { input },
     outputs: declarations,
     // @ts-expect-error each cannot return a state key
     emit: () => Effect.succeed({ a: [], b: [], state: [] }),
-  }).singleton;
-};
-
-void checkTypes;
+  }).singleton,
+];
 
 test("named outputs reject an output that names one of their inputs", () => {
   for (const declaration of [

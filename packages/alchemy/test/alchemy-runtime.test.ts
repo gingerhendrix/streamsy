@@ -1,4 +1,4 @@
-/* oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/strict-effect-provide -- Exercises the public Wakeup.run boundary, whose app error type is unknown. Each test program is its own entry point. */
+/* oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/strict-effect-provide, typescript/no-unsafe-class-instance-assignment -- Exercises the public Wakeup.run boundary, whose app error type is unknown. Each test program is its own entry point. AlarmSlot is only a type parameter of the Context that makeWakeups takes. */
 import { routes as protocolRoutes } from "@streamsy/http/adapter";
 import type { StreamsReader, StreamsWriter } from "@streamsy/core/protocol";
 import { expect, it as baseIt } from "@effect/vitest";

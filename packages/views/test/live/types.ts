@@ -56,6 +56,7 @@ export function read({ rows }: Snapshot) {
 }
 
 // @ts-expect-error the Scope and page services are mandatory
+// oxlint-disable-next-line effecttsgo/missing-effect-context -- This negative type test deliberately omits the services.
 void Effect.runPromise(open);
 
 // @ts-expect-error decoded numeric parameter required

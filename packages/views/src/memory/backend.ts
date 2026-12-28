@@ -1,5 +1,5 @@
 import type { MemoryBackend } from "@streamsy/core/internal";
-import { Array as Arr, Effect, Exit } from "effect";
+import { Array as Arr, Effect } from "effect";
 import type { Backend } from "../backend.ts";
 import { compareRowKeys, encodeRowKey } from "../runtime/key.ts";
 import type { Accumulator, Entry, IndexEntry, Store } from "../store.ts";
@@ -247,11 +247,7 @@ export function makeMemoryBackend(enlist: MemoryBackend["enlist"]): Backend {
           Effect.suspend(() => {
             const mark = journal.length;
 
-            return run.pipe(
-              Effect.onExit((exit) =>
-                Exit.isFailure(exit) ? Effect.sync(() => undoTo(mark)) : Effect.void,
-              ),
-            );
+            return run.pipe(Effect.onError(() => Effect.sync(() => undoTo(mark))));
           }),
         ),
       ),

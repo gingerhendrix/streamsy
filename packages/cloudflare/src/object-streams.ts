@@ -41,6 +41,7 @@ const toObjectFetch = (objects: DurableObjectNamespace | ObjectFetch): ObjectFet
   Predicate.isFunction(objects)
     ? objects
     : (name, request) =>
+        // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- A Durable Object's `fetch` resolves to a real Response.
         Effect.tryPromise({
           try: () => Promise.resolve(objects.get(objects.idFromName(name)).fetch(request)),
           catch: (cause) => objectTransportError(request, cause),

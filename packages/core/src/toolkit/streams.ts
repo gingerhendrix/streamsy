@@ -157,6 +157,7 @@ export const append = Effect.fn("Streams.append")(function* <
         ? new TextEncoder().encode(`[${Array.join(Array.map(encoded, String), ",")}]`)
         : concatBytes(encoded);
 
+  // oxlint-disable-next-line effecttsgo/missing-effect-error -- A type predicate narrows a union of error classes. No Effect is assigned here.
   const possible = (error: AppendError | StreamsFault): error is AppendErrorFor<O> | StreamsFault =>
     possibleFor(callOptions, error);
 

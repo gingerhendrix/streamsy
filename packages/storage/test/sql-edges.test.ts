@@ -263,10 +263,7 @@ test("operational SQL failures map to StorageFault while concurrent producer CAS
           ),
           typedFault: Exit.isFailure(fault)
             ? !Cause.hasDies(fault.cause) &&
-              Option.match(Cause.findErrorOption(fault.cause), {
-                onNone: () => false,
-                onSome: Predicate.isTagged("StorageFault"),
-              })
+              Option.exists(Cause.findErrorOption(fault.cause), Predicate.isTagged("StorageFault"))
             : false,
         };
       }),

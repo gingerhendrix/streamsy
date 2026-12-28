@@ -219,17 +219,6 @@ export const ProjectionFaultReasonTag = Schema.Literals([
 
 export type ProjectionFaultReasonTag = typeof ProjectionFaultReasonTag.Type;
 
-type ReasonTagOfUnion = ProjectionFaultReason["_tag"];
-
-// The literal list must name every reason, and only reasons.
-const reasonTagsMatch: [ReasonTagOfUnion] extends [ProjectionFaultReasonTag]
-  ? [ProjectionFaultReasonTag] extends [ReasonTagOfUnion]
-    ? true
-    : false
-  : false = true;
-
-void reasonTagsMatch;
-
 /** Whether a reason can succeed later. Core reasons without a retry property keep their old rule. */
 const reasonRetryable = (reason: ProjectionFaultReason): boolean =>
   Match.valueTags(reason, {

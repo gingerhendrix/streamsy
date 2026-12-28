@@ -204,12 +204,10 @@ const missing = Effect.gen(function* () {
 
 // oxlint-disable effecttsgo/missing-effect-context -- This negative test deliberately omits Result.
 // @ts-expect-error the declared output stream must be provided.
-const incomplete: Effect.Effect<unknown, ProjectionFault, StorageOwner> = missing;
-
-void incomplete;
+export const incomplete: Effect.Effect<unknown, ProjectionFault, StorageOwner> = missing;
 
 // oxlint-enable effecttsgo/missing-effect-context
-void Projection.process({
+export const bareRef = Projection.process({
   transaction: true,
   id: "bare",
   // @ts-expect-error plain refs do not carry a stream key
@@ -249,17 +247,13 @@ export type WidenedChecks = [
 ];
 
 // @ts-expect-error a widened input map retains an unsatisfied requirement
-const cannotRunWidened: Effect.Effect<unknown, ProjectionFault> = widened;
+export const cannotRunWidened: Effect.Effect<unknown, ProjectionFault> = widened;
 
 // @ts-expect-error a widened output declaration retains an unsatisfied requirement
-const cannotRunWidenedOutput: Effect.Effect<unknown, ProjectionFault> = widenedNamed;
-
-void cannotRunWidened;
-
-void cannotRunWidenedOutput;
+export const cannotRunWidenedOutput: Effect.Effect<unknown, ProjectionFault> = widenedNamed;
 // oxlint-enable effecttsgo/any-unknown-in-error-context, effecttsgo/missing-effect-context
 
-void Projection.process({
+export const singleInput = Projection.process({
   transaction: true,
   id: "single-input-removed",
   // @ts-expect-error A projection requires an inputs map.
@@ -267,7 +261,7 @@ void Projection.process({
   process: () => Effect.void,
 }).singleton;
 
-void Projection.emit({
+export const singleOutputsInput = Projection.emit({
   id: "single-outputs-input-removed",
   // @ts-expect-error An outputs projection also requires an inputs map.
   input: Input.address({ id: "a" }),
@@ -276,7 +270,7 @@ void Projection.emit({
 }).singleton;
 
 // A projection without params can omit them, and its bound value is `singleton`.
-void Projection.process({
+export const withoutParams = Projection.process({
   transaction: true,
   id: "no-params",
   inputs: { input: Input.address({ id: "a" }) },
@@ -326,7 +320,7 @@ Projection.emit({
 });
 
 // @ts-expect-error a stateless declaration has no state source
-void declared.state;
+export const statelessState = declared.state;
 
 const retireSingleton = Projection.process({
   transaction: true,

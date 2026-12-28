@@ -31,9 +31,8 @@ const transactionCommit = Projection.process({
   transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const id: ReturnType<typeof Output.address>["id"] = outputs.output.id;
-    void id;
 
-    return Effect.void;
+    return Effect.asVoid(Effect.succeed(id));
   },
 });
 
@@ -67,8 +66,6 @@ export type TransactionCommitChecks = [
 
 // oxlint-disable effecttsgo/missing-effect-context -- The transaction commit must leave the SQL handler requirement visible.
 // @ts-expect-error A memory host cannot run a handler requiring SqlClient.
-const runSqlHandlerOnMemory: typeof transactionRun = transactionRunWithSql;
+export const runSqlHandlerOnMemory: typeof transactionRun = transactionRunWithSql;
 
 // oxlint-enable effecttsgo/missing-effect-context
-
-void runSqlHandlerOnMemory;

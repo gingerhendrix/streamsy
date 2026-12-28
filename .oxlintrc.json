@@ -70,6 +70,9 @@
     // A style rule with no auto-fix. Many effect/String functions also differ
     // from the native method (Option results, no limit or position parameter).
     "effecttsgo/prefer-effect-string": "off",
+    // A style rule, new in the effect-native preset. Its replacements also treat
+    // NaN differently: `Number.clamp` returns the minimum for NaN.
+    "effecttsgo/prefer-effect-number": "off",
     // Plain JSON.parse and JSON.stringify outside Effect: tests, examples and
     // exact-byte encodings. `global-json-in-effect` stays on inside Effect.
     "effecttsgo/global-json": "off"

@@ -65,10 +65,10 @@ export function check(host: LocalHost, circuit: Circuit) {
   void declaration.open(host, { shop: "typed", minimum: "2" }, { seed: [] });
 
   // @ts-expect-error only declared views appear in rows
-  void circuit.rows().missing;
+  const missingView = circuit.rows().missing;
 
   // @ts-expect-error no caller-side staging
-  void circuit.stage;
+  const stage = circuit.stage;
 
   void declaration.open(
     host,
@@ -79,9 +79,11 @@ export function check(host: LocalHost, circuit: Circuit) {
     },
   );
 
-  const transaction = host.transaction(Effect.fail("failure" as const));
+  const transaction: Effect.Effect<never, "failure"> = host.transaction(
+    Effect.fail("failure" as const),
+  );
 
-  return transaction satisfies Effect.Effect<never, "failure">;
+  return { transaction, missingView, stage };
 }
 
 const missingParams = { id: "missing-params", views: { orders } };

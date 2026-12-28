@@ -14,23 +14,20 @@ const group = Streamsy.group(Notes, Other);
 
 const app = Http.routes(group, { access: "full" });
 
-const object = StreamsyObject.make<unknown, Streamsy.Services<typeof group>>({
+export const object = StreamsyObject.make<unknown, Streamsy.Services<typeof group>>({
   app,
   layer: (state) => DurableObjectStorage.layer(group, { client: { storage: state.storage } }),
 });
 
-const missing = StreamsyObject.make<unknown, Streamsy.Services<typeof group>>({
+export const missing = StreamsyObject.make<unknown, Streamsy.Services<typeof group>>({
   app,
   // @ts-expect-error Storage and Notes do not provide the Other stream required by the object.
   layer: (state) => DurableObjectStorage.layer(Notes, { client: { storage: state.storage } }),
 });
 
-void [object, missing];
-
-const defaultRequirements = StreamsyObject.make({
+export const defaultRequirements = StreamsyObject.make({
   // @ts-expect-error Specifying only Env uses R = never; stream requirements must be named too.
+  // oxlint-disable-next-line effecttsgo/missing-layer-context -- This negative type test deliberately omits them.
   app,
   layer: (state) => DurableObjectStorage.layer(group, { client: { storage: state.storage } }),
 });
-
-void defaultRequirements;

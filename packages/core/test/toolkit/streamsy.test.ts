@@ -127,19 +127,15 @@ layer(Protocol.bind(MemoryStorage.layerProtocol(), Streamsy.group(Notes)))((it) 
 });
 
 // These are compiled, never executed: params and items cannot widen at the stream boundary.
-const typeChecks = (notes: Notes["Service"]) => {
+export const typeChecks = (notes: Notes["Service"]) => {
   // @ts-expect-error stream params are decoded and named
   const invalidParams = notes.at({ other: "ann" }).append([{ text: "hello" }]);
   // @ts-expect-error item codec fixes the application type
   const invalidItem = notes.at({ user: "ann" }).append([42]);
-  void invalidParams;
-  void invalidItem;
   const template: "notes/:user" = Notes.template;
 
-  return template;
+  return { template, invalidParams, invalidItem };
 };
-
-void typeChecks;
 
 const missingFamily = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -150,9 +146,7 @@ const missingFamily = Layer.effectDiscard(
 
 // oxlint-disable effecttsgo/missing-layer-context -- This negative type test deliberately omits Counts.
 // @ts-expect-error providing Notes must leave Counts in the requirement
-const missing: Layer.Layer<never> = missingFamily;
-
-void missing;
+export const missing: Layer.Layer<never> = missingFamily;
 // oxlint-enable effecttsgo/missing-layer-context
 
 class Drafts extends Streamsy.json<Drafts>()("Drafts", "drafts/:user", {
@@ -160,9 +154,7 @@ class Drafts extends Streamsy.json<Drafts>()("Drafts", "drafts/:user", {
   schema: Schema.Struct({ text: Schema.String }),
 }) {}
 
-const distinctFamilies: Notes extends Drafts ? false : true = true;
-
-void distinctFamilies;
+export const distinctFamilies: Notes extends Drafts ? false : true = true;
 
 const sharedGraph = MemoryStorage.layerProtocol();
 

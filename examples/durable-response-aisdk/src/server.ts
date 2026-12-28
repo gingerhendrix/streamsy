@@ -249,17 +249,23 @@ export const server = (options: { database: string; port: number; paceMs?: numbe
         Effect.addFinalizer(() =>
           Effect.gen(function* () {
             const at = DateTime.formatIso(yield* DateTime.now);
-            yield* Effect.promise(async () => {
-              const tasks = [...owner.running.values()];
 
-              for (const run of tasks) {
+            const tasks = yield* Effect.sync(() => {
+              const running = [...owner.running.values()];
+
+              for (const run of running) {
                 if (!run.finished) {
                   run.stopped ??= { by: "server", reason: "Host shutting down", at };
                   run.controller.abort();
                 }
               }
 
-              await Promise.allSettled(Array.map(tasks, (run) => run.task));
+              return running;
+            });
+
+            // A rejected task must not stop the shutdown or skip the other tasks.
+            yield* Effect.forEach(tasks, (run) => Effect.exit(Effect.promise(() => run.task)), {
+              concurrency: "unbounded",
             });
           }),
         ),

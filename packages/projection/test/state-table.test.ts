@@ -256,7 +256,7 @@ layer(host())((it) => {
         yield* stream.at(params).create();
 
         const values = [
-          '{ "id":"a", "count":1e2, "nested": [true, null, {"value":"}\\\""}] }',
+          '{ "id":"a", "count":1e2, "nested": [true, null, {"value":"}\\""}] }',
           '"string\\u0020value"',
           "1.00e+2",
           "false",
@@ -716,7 +716,7 @@ layer(host())((it) => {
         }>`SELECT value FROM streamsy_state_rows WHERE stream_id = ${table.inputs.state.id}`)[0]
           ?.value,
       ).toBe('{"id":"date","date":"2026-11-09T00:00:00.000Z"}');
-      const invalid = '{ "id": "bad", "date": 42, "nested": [1e2, {"value":"\\\"}"}] }';
+      const invalid = '{ "id": "bad", "date": 42, "nested": [1e2, {"value":"\\"}"}] }';
       yield* stream.wire.append(Dates.address().id, {
         contentType: "application/json",
         data: new TextEncoder().encode(

@@ -30,17 +30,14 @@ export const typedHandler = Projection.process({
   prepare: (_batch, unit, { outputs }) => {
     const id: number = unit.params.id;
     const output: ReturnType<typeof Output.address> = outputs.output;
-    void id;
 
-    return Effect.succeed(output.id);
+    return Effect.as(Effect.succeed(id), output.id);
   },
   process: (_batch, _unit, { prepared, outputs }) => {
     const id: string = prepared;
     const output: ReturnType<typeof Output.address> = outputs.output;
-    void id;
-    void output;
 
-    return Effect.void;
+    return Effect.asVoid(Effect.succeed([id, output]));
   },
 });
 
@@ -72,9 +69,8 @@ export const outputsOnly = Projection.process({
   transaction: true,
   process: (_batch, _unit, { outputs }) => {
     const output: ReturnType<typeof Output.address> = outputs.output;
-    void output;
 
-    return Effect.void;
+    return Effect.asVoid(Effect.succeed(output));
   },
 });
 

@@ -73,4 +73,5 @@ const missingSeat = Layer.launch(
 );
 
 // @ts-expect-error a runnable server still needs the seat
+// oxlint-disable-next-line effecttsgo/missing-effect-context -- This negative type test deliberately omits Seat.
 void Effect.runPromise(missingSeat);

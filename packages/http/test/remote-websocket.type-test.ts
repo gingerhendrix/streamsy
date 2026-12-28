@@ -42,7 +42,7 @@ const grouped = RemoteStreams.layer(Streamsy.group(Notes), { baseUrl, live: "web
 
 const groupedPlain = RemoteStreams.layer(Streamsy.group(Notes), { baseUrl });
 
-const checks: [
+export const checks: [
   Equal<Layer.Services<typeof plain>, HttpClient.HttpClient>,
   Equal<Layer.Services<typeof sse>, HttpClient.HttpClient>,
   Equal<Layer.Services<typeof websocket>, Both>,
@@ -53,5 +53,3 @@ const checks: [
   Equal<Layer.Services<typeof groupedPlain>, HttpClient.HttpClient>,
   Equal<RemoteStreams.Requirements<{ readonly baseUrl: string }>, HttpClient.HttpClient>,
 ] = [true, true, true, true, true, true, true, true, true];
-
-void checks;

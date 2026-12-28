@@ -1065,7 +1065,10 @@ test("an optimistic that throws on its first run fails mutate and sends nothing"
           name,
           error: Schema.Never,
           optimistic,
-          send: () => Effect.sync(() => void sent++),
+          send: () =>
+            Effect.sync(() => {
+              sent += 1;
+            }),
         });
 
         const exit = yield* Effect.exit(engine.mutate(mutation, {}));

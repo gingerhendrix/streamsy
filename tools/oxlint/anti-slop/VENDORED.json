@@ -1,7 +1,7 @@
 {
   "source": "oxlint-rules",
   "plugin": "anti-slop",
-  "commit": "c21988b6d368d4fca2e7b4bbc561c1773642d127",
+  "commit": "7eb4c57528a1c5ecb95139a17e82f9b2bc00a939",
   "files": {
     "LICENSE": "10ed33bf340d6d63dc0633dfc917a346b369b6aa41fe20734aefc6a3fb75ba17",
     "effect/index.ts": "da7851d2c89a66b31ece6a36e88a78065d12dff6f92676d119981574bcd3669f",
@@ -10,7 +10,7 @@
     "effect/rules/no-manual-tagged-construction.ts": "fc264fcbd8b2809f458ac11fd33f242ccc9cfbc4b605cee85ce490c9dd1d8f44",
     "effect/rules/no-service-constructor-imports.ts": "c397d1132329fbe82213dda80059c86acb99f0fe243e59615f615a86069c6fb1",
     "effect/rules/prefer-effect-match.ts": "94309ecd136d12b6b5424fccb6fde222adb1c2c278fb8f198c4c115febbfa69c",
-    "effect/shared/tagged-values.ts": "91e65bc7ebba81eda53c049fb3a07e03982a20476546cb9b4f3cbe2e66297d1c",
+    "effect/shared/tagged-values.ts": "8360b8e70678fa49b45e191cc486e5f0113ab9ea67142c45feafd85c66d64be9",
     "index.ts": "9deed4cb455b9a6251001dc3a525d5b5e2c6ef989dd1c01e804c2edf0a697415",
     "rules/no-array-filter-map.ts": "528bba857b84712c038e35e59079cc1e6c78a0421c65bb3c6117c9d412a2f28a",
     "rules/no-chained-type-assertions.ts": "72f8e981520f94adac0ffbdab8f8e84e5f2a4595f14e4a6471be917a85a20a15",

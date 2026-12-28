@@ -101,7 +101,12 @@ class LiveSocket implements Socket.WebSocketLike {
     link.sockets.push(this);
     // The client adds its listeners after the constructor returns.
     setTimeout(() => {
-      if (link.down) return this.#refuse();
+      if (link.down) {
+        this.#refuse();
+
+        return;
+      }
+
       void this.#serve().catch(() => this.drop());
     }, 0);
   }
@@ -168,7 +173,12 @@ class LiveSocket implements Socket.WebSocketLike {
     const path = this.url.pathname;
     const head = await this.#get(path, new URLSearchParams(), "HEAD");
 
-    if (head.status !== 200) return this.#serverClose(head.status === 404 ? 4404 : 4410);
+    if (head.status !== 200) {
+      this.#serverClose(head.status === 404 ? 4404 : 4410);
+
+      return;
+    }
+
     this.readyState = 1;
     this.#emit("open", {});
 
@@ -195,8 +205,11 @@ class LiveSocket implements Socket.WebSocketLike {
 
       if (this.readyState !== 1) return;
 
-      if (response.status === 404 || response.status === 410)
-        return this.#serverClose(response.status === 404 ? 4404 : 4410);
+      if (response.status === 404 || response.status === 410) {
+        this.#serverClose(response.status === 404 ? 4404 : 4410);
+
+        return;
+      }
 
       const next = header(response, "stream-next-offset") ?? offset;
       cursor = header(response, "stream-cursor") ?? cursor;
@@ -207,7 +220,12 @@ class LiveSocket implements Socket.WebSocketLike {
         continue;
       }
 
-      if (response.status !== 200) return this.#serverClose(1011);
+      if (response.status !== 200) {
+        this.#serverClose(1011);
+
+        return;
+      }
+
       const body = await response.text();
       const closed = header(response, "stream-closed") === "true";
       const upToDate = header(response, "stream-up-to-date") === "true";
@@ -226,7 +244,12 @@ class LiveSocket implements Socket.WebSocketLike {
       if (!closed && upToDate) control.upToDate = true;
       this.#emit("message", { data: JSON.stringify(control) });
 
-      if (closed) return this.#serverClose(1000);
+      if (closed) {
+        this.#serverClose(1000);
+
+        return;
+      }
+
       offset = next;
       live = upToDate;
     }

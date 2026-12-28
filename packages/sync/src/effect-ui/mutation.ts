@@ -154,8 +154,10 @@ export const Mutation = <Self>() => {
           | Send<Args<C>, SE, SR | Scope.Scope>
           | Effect.Effect<Send<Args<C>, SE, SR | Scope.Scope>, LE, LR>,
       ) {
+        // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- `bind` erases the generics of `toLayer`. The overloads of `define` declare the exact requirements.
         if (send === undefined) return serve(Effect.succeed(declared));
 
+        // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- `bind` erases the generics of `toLayer`. The overloads of `define` declare the exact requirements.
         return serve(
           Effect.map(sendOf(send), (run) => mutation<C, E, SR>({ ...declared, send: run })),
         );
@@ -171,6 +173,7 @@ export const Mutation = <Self>() => {
         | Send<Command.ArgsOf<C>, SE, SR | Scope.Scope>
         | Effect.Effect<Send<Command.ArgsOf<C>, SE, SR | Scope.Scope>, LE, LR>,
     ) =>
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- `bind` erases the generics of `toLayer`. The overloads of `define` declare the exact requirements.
       serve(
         Effect.map(sendOf(send), (run) =>
           mutation<C, E, SR>({

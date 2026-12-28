@@ -108,6 +108,7 @@ const retry = View.circuit({
 Projection.attach(retry, { durable: true });
 
 // @ts-expect-error a circuit run needs its stream and checkpoint services
+// oxlint-disable-next-line effecttsgo/missing-effect-context -- This negative type test deliberately omits the services.
 void Effect.runPromise(Projection.run(declaration.at({ shop: "a" })));
 
 const routedOutput = Projection.perGeneration(Results, "generation", { routeBy: ["shop"] });

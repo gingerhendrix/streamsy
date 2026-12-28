@@ -53,22 +53,18 @@ export type Checks = [
 
 // oxlint-disable effecttsgo/missing-effect-context -- These negative assignments prove the host and result requirements remain visible.
 // @ts-expect-error a host without StorageOwner cannot execute transactional work
-const noTransaction: Effect.Effect<
+export const noTransaction: Effect.Effect<
   unknown,
   Effect.Error<typeof run>,
   Input | Extra | CheckpointStore
 > = run;
 
 // @ts-expect-error the handler still requires Extra
-const noExtra: Effect.Effect<
+export const noExtra: Effect.Effect<
   unknown,
   Effect.Error<typeof run>,
   Input | SqlClient.SqlClient | StorageOwner
 > = run;
-
-void noTransaction;
-
-void noExtra;
 // oxlint-enable effecttsgo/missing-effect-context
 
 const hostProcess = Projection.process({
@@ -105,14 +101,10 @@ const sqlRun = Effect.gen(function* () {
 
 // oxlint-disable effecttsgo/missing-effect-context -- Proves that the memory fixture cannot satisfy the SQL handler.
 // @ts-expect-error A memory host cannot supply SqlClient
-const runnableOnMemory: Effect.Effect<unknown, Effect.Error<typeof memoryRun>> = memoryRun;
+export const runnableOnMemory: Effect.Effect<unknown, Effect.Error<typeof memoryRun>> = memoryRun;
 
 // oxlint-enable effecttsgo/missing-effect-context
-const runnableOnSql: Effect.Effect<unknown, Effect.Error<typeof sqlRun>> = sqlRun;
-
-void runnableOnMemory;
-
-void runnableOnSql;
+export const runnableOnSql: Effect.Effect<unknown, Effect.Error<typeof sqlRun>> = sqlRun;
 
 export type HostChecks = [
   Assert<Same<Effect.Services<typeof memoryRun>, SqlClient.SqlClient>>,

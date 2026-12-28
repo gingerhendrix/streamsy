@@ -672,7 +672,7 @@ export function registerApi(fixture: Fixture) {
           const context = yield* Effect.context<Layer.Success<typeof host>>();
 
           const scheduler = alarm
-            ? yield* makeWakeups(
+            ? yield* makeWakeups<Layer.Success<typeof host>>(
                 Context.add(context, AlarmSlot, {
                   current: Effect.succeedNone,
                   arm: () => Effect.void,

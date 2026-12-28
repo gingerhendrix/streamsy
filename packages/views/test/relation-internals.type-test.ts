@@ -22,13 +22,13 @@ const large = orders
 // ---------- the internals are not properties ----------
 
 // @ts-expect-error the input map is internal, read it with View.inputs
-void orders.inputs;
+export const hiddenInputs = orders.inputs;
 
 // @ts-expect-error the plan expression is internal
-void orders.expression;
+export const hiddenExpression = orders.expression;
 
 // @ts-expect-error the row type is internal, name it with View.Row
-void orders.rowType;
+export const hiddenRowType = orders.rowType;
 
 // ---------- View.inputs ----------
 

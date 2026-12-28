@@ -151,7 +151,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         const marks = yield* currentMarks;
         const context = yield* Effect.context<Layer.Success<typeof host> | Projection.Registry>();
 
-        const scheduler = yield* makeWakeups(
+        const scheduler = yield* makeWakeups<Layer.Success<typeof host> | Projection.Registry>(
           Context.add(context, AlarmSlot, {
             current: Effect.succeedNone,
             arm: () => Effect.void,
@@ -217,7 +217,7 @@ layer(Projection.Registry.layer.pipe(Layer.provideMerge(host)))((it) => {
         let broken = false;
         const context = yield* Effect.context<Layer.Success<typeof host> | Projection.Registry>();
 
-        const scheduler = yield* makeWakeups(
+        const scheduler = yield* makeWakeups<Layer.Success<typeof host> | Projection.Registry>(
           Context.add(context, AlarmSlot, {
             current: Effect.succeedNone,
             arm: () => Effect.void,

@@ -115,10 +115,8 @@ const routed = process({
   process: (_batch, _unit, { prepared, outputs }) => {
     const id: string = prepared;
     const rows: ReturnType<typeof Rows.address> = outputs.rows;
-    void id;
-    void rows;
 
-    return Effect.void;
+    return Effect.asVoid(Effect.succeed([id, rows]));
   },
 });
 
